@@ -16,10 +16,10 @@
  *
  * ## Checks that need Psalm Radio
  *
- * A few read files from `../Psalm-Radio`, which is a separate, private repo.
- * Where it is not checked out next to this one, those checks are reported as
- * skipped rather than failed — a clone of this repo cannot fix them, so a red
- * mark would be noise. Whether they belong here at all is issue #4.
+ * None do now. Facts about Psalm Radio's own code are checked in Psalm Radio
+ * (`scripts/stonecraftcheck.ts`, issue #4), because this repo is public and
+ * that one is not. The skip below stays as a guard: if a check here ever reads
+ * `../Psalm-Radio` again, a clone without it gets "skipped", not a crash.
  *
  * Usage:
  *   npm test                  run everything
@@ -119,7 +119,7 @@ const skipped = results.filter((r) => r.status === 'skip');
 const passed = results.filter((r) => r.status === 'pass');
 
 for (const r of skipped) {
-  console.log(`  skip  ${r.file}  (needs ../Psalm-Radio, which isn't here; see issue #4)`);
+  console.log(`  skip  ${r.file}  (needs ../Psalm-Radio, which isn't here)`);
 }
 for (const r of failed) {
   console.log(`\n  FAIL  ${r.file}  (${r.ms} ms)`);

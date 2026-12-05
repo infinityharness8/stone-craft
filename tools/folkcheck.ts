@@ -459,15 +459,8 @@ console.log('\n--- and standing is exercised by the ones who hold it ---');
    * acceptable only because the Act and the roster are both checked server-side
    * — the name has to be real and the Realm has to have admitted them.
    */
-  const route = readFileSync(
-    join(hereDir, '..', '..', 'Psalm-Radio', 'src', 'app', 'api', 'stonecraft',
-      'inhabitant', 'claim', 'route.ts'), 'utf-8');
-  check('and the route checks the Act before the claim',
-    route.indexOf('inhabitanceInForce') < route.indexOf('record('));
-  check('  and that the claimant is somebody who exists',
-    /DWELLERS\.find/.test(route));
-  check('  and files it under their own name, not the player\'s',
-    /record\(\s*who,/.test(route.replace(/\n\s*/g, ' ')));
+  // What the claim route checks (the Act, the claimant, whose name it is filed
+  // under) is asserted in Psalm Radio's `scripts/stonecraftcheck.ts`.
 
   /*
    * A cause is brought only against somebody who can answer for it. A wolf
@@ -497,16 +490,9 @@ console.log('\n--- and standing is exercised by the ones who hold it ---');
   check('  quoting what it was refused with', /\$\{refusal\}/.test(main));
   check('  by somebody who may petition', /may\('standing\.petition'\)/.test(main));
 
-  const pet = readFileSync(
-    join(hereDir, '..', '..', 'Psalm-Radio', 'src', 'app', 'api', 'stonecraft',
-      'inhabitant', 'petition', 'route.ts'), 'utf-8');
-  /*
-   * And not twice. An inhabitant refused the same thing again has the same
-   * grievance, not a new one, and a docket of duplicates is a docket the
-   * Assembly stops reading.
-   */
-  check('  and never the same grievance twice', /duplicate: true/.test(pet));
-  check('  on a clause that exists', /subjects\.some/.test(pet));
+  // That a petition is never a duplicate (a docket of duplicates is one the
+  // Assembly stops reading) and names a real clause is asserted beside the
+  // route, in Psalm Radio's `scripts/stonecraftcheck.ts`.
 }
 
 console.log('\n--- and they can be seen using what they carry ---');
