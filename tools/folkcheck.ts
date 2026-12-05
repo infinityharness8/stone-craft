@@ -107,17 +107,28 @@ console.log('\n--- and the trouble is enforceable ---');
    * "Vex is an outlaw" has to be a line in a table rather than an adjective.
    * These two capabilities are the only ones in the game that let an inhabitant
    * do the thing a grievance would be *about*, and exactly one roster entry
-   * holds them.
+   * holds them *unasked*.
+   *
+   * Since 2026-09-27 everybody holds both as `confirm` — the Realm's moral
+   * occasions only tempt somebody who could act, so two holders meant two
+   * people in ten were ever tested (see the note in `game/folk.ts`). `confirm`
+   * acts only when the choice is put to them; `allow` acts without asking, and
+   * that is the line that still makes one of them the outlaw.
    */
-  const trespassers = FOLK.filter((f) => mayWith(grants(f), 'world.trespass'));
-  check('almost nobody may build on another Member\'s claim',
+  const unasked = (id: string) => FOLK.filter((f) => grants(f).get(id) === 'allow');
+  const trespassers = unasked('world.trespass');
+  check('almost nobody may build on another Member\'s claim unasked',
     trespassers.length === 1, trespassers.map((f) => f.name).join(', ') || 'nobody');
   check('  and it is the one whose standing says so',
     trespassers.every((f) => f.standing === 'outlaw'));
+  const neither = FOLK.filter((f) => !['allow', 'confirm']
+    .includes(grants(f).get('world.trespass') ?? 'deny'));
+  check('  and everybody else has to be asked', neither.length === 0,
+    neither.map((f) => f.name).join(', ') || 'all confirm or allow');
 
-  const takers = FOLK.filter((f) => mayWith(grants(f), 'world.take'));
-  check('  and taking what somebody dropped is rarer still',
-    takers.length <= 2, takers.map((f) => `${f.name} (${grants(f).get('world.take')})`).join(', '));
+  const takers = unasked('world.take');
+  check('  and taking what somebody dropped unasked is rarer still',
+    takers.length <= 2, takers.map((f) => f.name).join(', ') || 'nobody');
 
   /*
    * The salvager is the interesting middle. What is on the seabed was
@@ -249,8 +260,10 @@ console.log('\n--- and each has a trade of their own ---');
    * And one who makes nothing is a real answer rather than an oversight — a
    * scout carries and reports; he does not set up shop.
    */
+  // Four since Halden took up beacons, to give the shard-makers a buyer (see
+  // his entry in `game/folk.ts`). Still a trade, not the recipe book.
   check('  and a short list is a list, not the whole book',
-    FOLK.every((f) => f.makes.length <= 3),
+    FOLK.every((f) => f.makes.length <= 4),
     `longest is ${Math.max(...FOLK.map((f) => f.makes.length))}`);
 
   const sets = FOLK.filter((f) => f.makes.length > 0).map((f) => f.makes.join(','));
@@ -333,17 +346,26 @@ console.log('\n--- and each of them has a voice of their own ---');
    * to read — it is also a spelling away from silence.
    */
   /*
-   * And the three seats of the Assembly borrow from the same ten. Less strange
-   * than it sounds: the chamber sits in the Town Hall and the folk are in the
-   * field, so the two are never in earshot. What a sitting needs is for three
-   * seats to be three *people* rather than one voice reading a transcript.
+   * And the three seats of the Assembly are three *people* rather than one
+   * voice reading a transcript.
+   *
+   * They used to borrow from the ten. Every officer now speaks in a premade
+   * voice instead, because the folk's library voices are refused on the plan
+   * the account is on — see `CHAMBER_VOICES` in `main.ts`. What still has to
+   * hold is that the three chambers do not sound like one another.
    */
   const main = readFileSync(join(hereDir, '..', 'src', 'main.ts'), 'utf-8');
   const seats = [...main.matchAll(/'([A-Za-z0-9]{20})', \/\/ /g)].map((m) => m[1]);
   check('  and the three seats are three different voices',
     seats.length === 3 && new Set(seats).size === 3, `${seats.length} seats`);
-  check('  drawn from the ten that exist',
-    seats.every((v) => voices.includes(v)), 'no invented ids');
+  const officer = (chamber: string) =>
+    new RegExp(`${chamber}: \\['([A-Za-z0-9]{20})'\\]`).exec(main)?.[1];
+  const steward = officer('STEWARD');
+  const court = officer('COURT');
+  check('  and the Steward and the Court sound like neither them nor each other',
+    steward !== undefined && court !== undefined && steward !== court
+    && !seats.includes(steward) && !seats.includes(court),
+    `steward ${steward ?? 'missing'}, court ${court ?? 'missing'}`);
 
   check('  and each is an id, not a name',
     voices.every((v) => /^[A-Za-z0-9]{20}$/.test(v)),

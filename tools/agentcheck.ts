@@ -36,7 +36,8 @@ function check(what: string, ok: boolean, detail = ''): void {
 const said: string[] = [];
 const hooks: AgentHooks = {
   context: () => ({
-    world: { getBlock: () => 0, setBlock: () => true },
+    // Level ground at zero: nobody under test is buried.
+    world: { getBlock: () => 0, setBlock: () => true, surfaceHeight: () => 0 },
     player: new THREE.Vector3(),
     playerHealth: 1,
     has: () => true,
@@ -60,6 +61,16 @@ const hooks: AgentHooks = {
   raise: () => buildable,
   couldMake: () => makeable,
   make: () => (makeable ? 'an alloy plate' : null),
+  // Fed, signless and fieldless: nothing here is under test, so none of it
+  // should pull the agent away from what is.
+  couldSign: () => false,
+  sign: () => null,
+  ripeNear: () => null,
+  needsFood: () => false,
+  hunger: () => 0,
+  famished: () => false,
+  couldEat: () => false,
+  eat: () => null,
 };
 
 /** Set by the attention tests. Null means a quiet world. */
@@ -257,7 +268,12 @@ console.log('\n--- and they can actually do the thing they are for ---');
    * two lists rather than one exception, because the next thing with an end
    * should have to be classified rather than fall through.
    */
-  const ENDS = new Set(['building', 'making something', 'fetching stone']);
+  const ENDS = new Set([
+    'building', 'making something', 'fetching stone',
+    // Classified as they arrived: a shaft is seen through, a meal is one thing,
+    // foraging stops at fed, and a board is one board.
+    'digging out', 'eating', 'foraging', 'standing a board up',
+  ]);
   /*
    * Every state a builder can be in has somewhere to go. It had three doors and
    * a gap between two of them, and a builder standing in the gap did nothing

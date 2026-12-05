@@ -39,9 +39,14 @@ console.log('\nWatching the Assembly\n');
 console.log('--- the clock the countdown counts to ---');
 {
   const cron = readFileSync('../Psalm-Radio/scripts/assembly-cron.sh', 'utf8');
-  const route = readFileSync(
-    '../Psalm-Radio/src/app/api/gov/assembly/session/route.ts', 'utf8',
-  );
+  /*
+   * The countdown's minutes live in one table now, `SCHEDULE`, which the
+   * session route re-exports as `SITS_AT_MINUTE` and friends. Read it there:
+   * the route's constants are expressions over it, not numbers.
+   */
+  const schedule = readFileSync('../Psalm-Radio/src/lib/gov/schedule.ts', 'utf8');
+  const minuteOf = (chamber: string) =>
+    new RegExp(`^\\s*${chamber}: \\{ minute: (\\d+)`, 'm').exec(schedule)?.[1];
 
   /*
    * Read out of the install line in the cron script's own header, which is the
@@ -49,10 +54,10 @@ console.log('--- the clock the countdown counts to ---');
    * one of them is what actually runs and the other is what the Hall promises.
    */
   const scheduled = /'(\d+) \* \* \* \* root/.exec(cron)?.[1];
-  const promised = /^export const SITS_AT_MINUTE = (\d+)/m.exec(route)?.[1];
+  const promised = minuteOf('ASSEMBLY');
 
   check('the cron script says when it sits', scheduled !== undefined, cron.slice(0, 80));
-  check('and the route says when it will', promised !== undefined);
+  check('and the schedule says when it will', promised !== undefined);
   check('and they are the same minute', scheduled === promised,
     `cron :${scheduled}, countdown :${promised}`);
 
@@ -62,7 +67,7 @@ console.log('--- the clock the countdown counts to ---');
    */
   const stewardCron = readFileSync('../Psalm-Radio/scripts/steward-cron.sh', 'utf8');
   const stewardRuns = /'(\d+) \* \* \* \* root/.exec(stewardCron)?.[1];
-  const stewardShown = /STEWARD_SITS_AT_MINUTE = (\d+)/.exec(route)?.[1];
+  const stewardShown = minuteOf('STEWARD');
   check('the Steward reads when his own countdown says',
     stewardRuns !== undefined && stewardRuns === stewardShown,
     `cron :${stewardRuns}, countdown :${stewardShown}`);
