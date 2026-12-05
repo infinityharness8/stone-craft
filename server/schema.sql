@@ -65,6 +65,29 @@ CREATE TABLE IF NOT EXISTS machine_settings (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- One row per Body, and `*` for the Realm, as the Realm itself keeps them.
+-- Before this the table had one row per world and the server ignored which
+-- Body a save was for, so the moons, the gates and Cairn all shared one
+-- document. Idempotent: the existing row becomes Cairn's, and the key is
+-- widened only if it is still the old one-column key.
+ALTER TABLE machine_settings ADD COLUMN IF NOT EXISTS body TEXT NOT NULL DEFAULT 'cairn';
+DO $$
+BEGIN
+  IF (SELECT array_length(i.indkey::int2[], 1)
+        FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid
+       WHERE c.relname = 'machine_settings' AND i.indisprimary) = 1 THEN
+    ALTER TABLE machine_settings DROP CONSTRAINT machine_settings_pkey;
+    ALTER TABLE machine_settings ADD PRIMARY KEY (world_id, body);
+    -- The gates were saved into that one row too; the game reads them from
+    -- the Realm's row, so they are copied there once, as the key widens.
+    INSERT INTO machine_settings (world_id, body, data)
+      SELECT world_id, '*', jsonb_build_object('gates', data->'gates')
+        FROM machine_settings
+       WHERE body = 'cairn' AND data ? 'gates'
+    ON CONFLICT (world_id, body) DO NOTHING;
+  END IF;
+END $$;
+
 -- Per-player preferences that are not inventory or position: blade emitter
 -- colour today, whatever else later. A JSONB blob rather than a column per
 -- setting, so adding one never needs a migration.
