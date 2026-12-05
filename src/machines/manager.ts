@@ -42,8 +42,11 @@ export class Machines {
   private readonly switchesOff = new Set<string>();
   /** Hub key -> index into DRIVE_STEPS. The motor's variable-frequency drive. */
   private readonly driveIndex = new Map<string, number>();
-  /** Set when a setting changes, so it can be persisted. */
-  settingsDirty = false;
+  /**
+   * Rises whenever a saved setting changes; only this class moves it. The
+   * State keeper remembers the value it last saved.
+   */
+  settingsVersion = 0;
 
   private dirty = true;
   private accumulator = 0;
@@ -84,6 +87,8 @@ export class Machines {
     if (this.switchesOff.has(k)) this.switchesOff.delete(k);
     else this.switchesOff.add(k);
     this.dirty = true;
+    // A switch is a saved setting too; main.ts used to flag this from outside.
+    this.settingsVersion++;
     return !this.switchesOff.has(k);
   }
 
@@ -97,7 +102,7 @@ export class Machines {
     const current = this.driveIndex.get(k) ?? DEFAULT_DRIVE_INDEX;
     const next = (current + delta + DRIVE_STEPS.length) % DRIVE_STEPS.length;
     this.driveIndex.set(k, next);
-    this.settingsDirty = true;
+    this.settingsVersion++;
     const motor = this.motors.find((m) => m.x === x && m.y === y && m.z === z);
     if (motor) {
       motor.drive = DRIVE_STEPS[next];

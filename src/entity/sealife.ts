@@ -307,10 +307,10 @@ export class Sealife {
   }
 
   /**
-   * Written when released stock changes, so the save can skip the work when
-   * nothing a player did has altered.
+   * Rises when released stock changes, so the save can skip the work when
+   * nothing a player did has altered. Only this class moves it.
    */
-  dirty = false;
+  version = 0;
 
   /**
    * The stock worth keeping.
@@ -699,7 +699,7 @@ export class Sealife {
       c.alive = false;
       taken++;
     }
-    if (taken > 0) this.dirty = true;
+    if (taken > 0) this.version++;
     return taken;
   }
 
@@ -714,7 +714,7 @@ export class Sealife {
    *               a single whale does not.
    */
   release(kind: SeaKind, count: number, x: number, y: number, z: number, spread: number): number {
-    this.dirty = true;
+    this.version++;
     const g = this.nextGroup++;
     let placed = 0;
     for (let i = 0; i < count; i++) {
@@ -1299,7 +1299,7 @@ export class Sealife {
       // Marked rather than spliced: the cull owns removal, and editing the
       // array mid-sweep is how this sort of loop grows a bug.
       caught.alive = false;
-      if (caught.released) this.dirty = true;
+      if (caught.released) this.version++;
       h.belly++;
       h.feedCd = FEED_COOLDOWN[h.kind as 'whale' | 'dolphin'];
     }

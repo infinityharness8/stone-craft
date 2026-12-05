@@ -541,8 +541,8 @@ export class Drake {
    * which is the same split that keeps it from knowing what a crater is.
    */
   readonly calls: DrakeCall[] = [];
-  /** Set whenever the saved state should be written out again. */
-  dirty = false;
+  /** Rises whenever the saved state changes; only this class moves it. */
+  version = 0;
 
   private model: DrakeModel | null = null;
   private mode: DrakeMode = 'away';
@@ -974,7 +974,7 @@ export class Drake {
 
     this.mode = 'inbound';
     this.goal.copy(near);
-    this.dirty = true;
+    this.version++;
   }
 
   /**
@@ -1017,7 +1017,7 @@ export class Drake {
     this.mode = 'leaving';
     this.guardTarget = null;
     this.says.push(`${this.variant.they.Cap} climbs away, and is gone`);
-    this.dirty = true;
+    this.version++;
     return true;
   }
 
@@ -1054,7 +1054,7 @@ export class Drake {
     this.bolts.length = 0;
     this.arcs.length = 0;
     this.guardTarget = null;
-    this.dirty = true;
+    this.version++;
     return true;
   }
 
@@ -1380,7 +1380,7 @@ export class Drake {
       this.roll = 0;
       this.mode = 'waiting';
       this.restTimer = 0;
-      this.dirty = true;
+      this.version++;
       this.says.push(`${this.variant.name} is down — walk up and take the saddle`);
     }
   }
@@ -1870,7 +1870,7 @@ export class Drake {
         this.mode = 'waiting';
         this.restTimer = 0;
         this.stuckFor = 0;
-        this.dirty = true;
+        this.version++;
         this.says.push(`${this.variant.they.Cap} comes in and settles`);
         return;
       }
@@ -2176,7 +2176,7 @@ export class Drake {
       this.rider = false;
       this.mode = 'waiting';
       this.restTimer = 0;
-      this.dirty = true;
+      this.version++;
       this.says.push('Down. You slide off the saddle.');
     }
   }
