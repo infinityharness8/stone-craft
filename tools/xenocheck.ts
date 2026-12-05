@@ -27,6 +27,7 @@ import * as THREE from 'three';
 import { World } from '../src/world/world';
 import { Animals } from '../src/entity/animals';
 import { AnimalModel } from '../src/render/animal-model';
+import { seedChance } from '../src/game/chance';
 
 /**
  * A fixed stream of numbers, for the whole run.
@@ -59,6 +60,19 @@ const realRandom = Math.random;
   };
 }
 process.on('exit', () => { Math.random = realRandom; });
+
+/*
+ * And the simulation's own stream, which is the one the spawner actually uses.
+ *
+ * Patching `Math.random` above never reached it: `game/chance.ts` keeps a
+ * reference to the system generator taken when it is imported, before this
+ * file's body runs, and `Animals` rolls every dart, angle and group size
+ * through `chance()`. So the sweep stayed random where it mattered and failed
+ * about one run in three — on Cairn's bear, the creature with the narrowest
+ * ground. `seedChance` is the door that file built for exactly this.
+ */
+seedChance(0x9e37_79b9);
+process.on('exit', () => { seedChance(null); });
 
 let bad = 0;
 const fail = (m: string) => { bad++; console.log(`  FAIL: ${m}`); };
