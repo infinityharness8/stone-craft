@@ -18,10 +18,29 @@
  */
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { Drake, WHISTLES, VOIDGLOW, STORMGLASS, type DrakeWorld } from '../src/entity/drake';
+import {
+  Drake, WHISTLES, VOIDGLOW, STORMGLASS,
+  type DrakeControls, type DrakeMode, type DrakeWorld,
+} from '../src/entity/drake';
 import { Android } from '../src/entity/android';
 import { TOOLS } from '../src/game/tools';
 import { Item, itemName } from '../src/game/items';
+
+/**
+ * What the check needs to watch that the drake keeps to himself.
+ *
+ * Read through one typed view rather than `private` access scattered through
+ * the file, so a renamed field fails here, once, at compile time. Each read
+ * goes through a call, so TypeScript re-reads `mode` after every `update`
+ * instead of remembering the last comparison.
+ */
+const inside = (d: Drake) =>
+  d as unknown as { mode: DrakeMode; pos: THREE.Vector3; goal: THREE.Vector3 };
+
+/** Nobody in the saddle: what the game passes every frame he is not ridden. */
+const idleControls: DrakeControls = {
+  steer: 0, climb: 0, boost: false, aim: null, fire: 'none',
+};
 
 let failures = 0;
 function check(label: string, ok: boolean, detail: string): void {
@@ -63,19 +82,19 @@ console.log('\nBlowing it\n');
 
 {
   const drake = new Drake(ground, material, VOIDGLOW);
-  check('starts away', !drake.present, drake.mode);
+  check('starts away', !drake.present, inside(drake).mode);
 
   drake.summon(at(0, 4, 0));
-  check('the call brings him in', drake.mode === 'inbound', drake.mode);
+  check('the call brings him in', inside(drake).mode === 'inbound', inside(drake).mode);
 
   /*
    * Arrives from off the horizon rather than overhead. The whole first
    * impression of the animal is that flight, so a summons that dropped him at
    * your feet would be the one thing this tool must not do.
    */
-  const far = Math.hypot(drake.pos.x, drake.pos.z);
+  const far = Math.hypot(inside(drake).pos.x, inside(drake).pos.z);
   check('from a long way off', far > 60, `${far.toFixed(0)} blocks out`);
-  check('and high up', drake.pos.y > 40, `y ${drake.pos.y.toFixed(0)}`);
+  check('and high up', inside(drake).pos.y > 40, `y ${inside(drake).pos.y.toFixed(0)}`);
 }
 
 {
@@ -88,8 +107,8 @@ console.log('\nBlowing it\n');
   const drake = new Drake(ground, material, VOIDGLOW);
   drake.summon(at(0, 4, 0));
   const turned = drake.depart(at(0, 4, 0));
-  check('a second press does not turn him back', drake.mode === 'inbound',
-    `${drake.mode}, depart returned ${turned}`);
+  check('a second press does not turn him back', inside(drake).mode === 'inbound',
+    `${inside(drake).mode}, depart returned ${turned}`);
 }
 
 {
@@ -98,31 +117,31 @@ console.log('\nBlowing it\n');
   // The mode he is in once he has landed and is standing with you. Spelled
   // out rather than flown to, because this is a test of the whistle and not
   // of the landing.
-  drake.mode = 'waiting';
-  drake.pos.set(6, 4, 0);
+  inside(drake).mode = 'waiting';
+  inside(drake).pos.set(6, 4, 0);
 
   const sent = drake.depart(at(0, 4, 0));
-  check('sending him away starts him flying', sent && drake.mode === 'leaving', drake.mode);
+  check('sending him away starts him flying', sent && inside(drake).mode === 'leaving', inside(drake).mode);
 
   /*
    * Out, not up-and-away-forever: the heading is away from where you stand, so
    * he leaves across the sky in front of you rather than straight over your
    * head. Measured on the flat, because the climb is the other half of it.
    */
-  const outward = Math.hypot(drake.goal.x, drake.goal.z);
-  check('on a heading out from you', drake.goal.x > 100 && outward > 100,
-    `goal ${drake.goal.x.toFixed(0)}, ${drake.goal.y.toFixed(0)}, ${drake.goal.z.toFixed(0)}`);
-  check('and climbing', drake.goal.y > 4, `y ${drake.goal.y.toFixed(0)}`);
+  const outward = Math.hypot(inside(drake).goal.x, inside(drake).goal.z);
+  check('on a heading out from you', inside(drake).goal.x > 100 && outward > 100,
+    `goal ${inside(drake).goal.x.toFixed(0)}, ${inside(drake).goal.y.toFixed(0)}, ${inside(drake).goal.z.toFixed(0)}`);
+  check('and climbing', inside(drake).goal.y > 4, `y ${inside(drake).goal.y.toFixed(0)}`);
 
   // Fly it out. He must actually leave — a drake stuck at 'leaving' is a drake
   // you can never call back, because `present` stays true forever.
   let t = 0;
-  for (let i = 0; i < 3000 && drake.mode === 'leaving'; i++, t += 1 / 30) {
-    drake.update(1 / 30, at(0, 4, 0), null);
+  for (let i = 0; i < 3000 && inside(drake).mode === 'leaving'; i++, t += 1 / 30) {
+    drake.update(1 / 30, at(0, 4, 0), idleControls);
   }
-  check('and is gone within a minute', !drake.present, `${t.toFixed(1)}s, mode ${drake.mode}`);
+  check('and is gone within a minute', !drake.present, `${t.toFixed(1)}s, mode ${inside(drake).mode}`);
 
-  const back = Math.hypot(drake.pos.x, drake.pos.z);
+  const back = Math.hypot(inside(drake).pos.x, inside(drake).pos.z);
   check('having flown out of sight first', back > 140, `${back.toFixed(0)} blocks out`);
 }
 
@@ -130,11 +149,11 @@ console.log('\nBlowing it\n');
   // You cannot dismiss the thing you are sitting on.
   const drake = new Drake(ground, material, VOIDGLOW);
   drake.summon(at(0, 4, 0));
-  drake.mode = 'waiting';
+  inside(drake).mode = 'waiting';
   const up = drake.mount();
-  check('and you can get on him', up, `mounted ${up}, mode ${drake.mode}`);
+  check('and you can get on him', up, `mounted ${up}, mode ${inside(drake).mode}`);
   const sent = drake.depart(at(0, 4, 0));
-  check('will not fly off while you are on him', !sent && drake.mode !== 'leaving', drake.mode);
+  check('will not fly off while you are on him', !sent && inside(drake).mode !== 'leaving', inside(drake).mode);
 }
 
 console.log('\nWhat the button says\n');
@@ -154,7 +173,7 @@ console.log('\nWhat the button says\n');
   check('called is here but still coming', drake.present && drake.arriving,
     `present ${drake.present}, arriving ${drake.arriving}`);
 
-  drake.mode = 'waiting';
+  inside(drake).mode = 'waiting';
   check('landed is here and done coming', drake.present && !drake.arriving,
     `present ${drake.present}, arriving ${drake.arriving}`);
 }

@@ -31,7 +31,6 @@ function check(what: string, ok: boolean, detail = ''): void {
 
 const material = new THREE.MeshBasicMaterial();
 const carriedTools = TOOLS.filter((t) => ARC_TOOL_STYLES.has(t.style));
-const carried = carriedTools;
 
 /**
  * Which way the held tool is pointing, in ARC's own space.

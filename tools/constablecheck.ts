@@ -36,7 +36,7 @@ function check(what: string, ok: boolean, detail = ''): void {
 
 /** A world with real terrain, so they are walking on something. */
 function makeWorld(): World {
-  const world = new World({ seed: 748211930, renderDistance: 6 });
+  const world = new World({ seed: 748211930, renderDistance: 6 } as never);
   for (let cz = -6; cz <= 6; cz++) {
     for (let cx = -6; cx <= 6; cx++) world.ensureChunkAt(cx * 16, cz * 16);
   }

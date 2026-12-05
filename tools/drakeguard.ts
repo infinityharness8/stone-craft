@@ -194,7 +194,6 @@ if (mode() !== 'waiting') { console.log('  FAILED: never came back down'); proce
 console.log('--- the minute restarts, and the saddle is live for all of it ---');
 step(30);
 const seat = drake.riderPoint(new THREE.Vector3());
-const toSaddle = (drake as unknown as { saddle: THREE.Vector3 });
 // Walk up to him first: he lands 8-16 blocks off on purpose, and the mount
 // reach is deliberately shorter than that.
 const walked = new THREE.Vector3(drake.position.x, GROUND, drake.position.z - 4);

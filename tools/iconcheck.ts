@@ -12,7 +12,7 @@
  *   npx tsx tools/iconcheck.ts
  */
 import { BLOCKS, Block } from '../src/world/blocks';
-import { ITEMS, ITEM_BASE, Item, isDeployable, isPlaceable, itemName } from '../src/game/items';
+import { ITEMS, ITEM_BASE, Item, isPlaceable, itemName } from '../src/game/items';
 import { RECIPES } from '../src/game/crafting';
 import { PRODUCTS, Product } from '../src/game/products';
 import { CROPS, Produce } from '../src/game/farming';

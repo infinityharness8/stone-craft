@@ -48,7 +48,9 @@ const world: WakeWorld = {
       if (y <= SEA) return Block.Solvent;
       return Block.Air;
     }
-    if (underCanopy(x, z) && y === 66) return Block.Leaf;
+    // The game's leaf. This said `Block.Leaf`, which no longer exists, so the
+    // canopy was `undefined` rather than anything a world can hold.
+    if (underCanopy(x, z) && y === 66) return Block.LumenLeaf;
     if (inCavern(x, z) && y >= 30 && y < 40) return Block.Air;
     return y < GROUND ? Block.Crust : Block.Air;
   },
@@ -130,8 +132,10 @@ console.log('\n--- died in the middle of an ocean too wide to swim out of ---');
 console.log('\n--- died under a canopy ---');
 {
   /*
-   * Leaves are not solid and are not liquid, so a test written as "not solid"
-   * would happily stand a body inside a tree. The rule is air specifically.
+   * A canopy overhead must not count as the body's footing or its headroom.
+   * The rule is air specifically: a test written as "not solid" would stand a
+   * body inside anything non-solid, and one written as "solid" would let it
+   * climb onto the leaves.
    */
   const fell = { x: 305.5, y: GROUND, z: 0.5 };
   const spot = show('leaves at y=66, ground at 64', fell);

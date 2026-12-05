@@ -137,6 +137,12 @@ console.log('\n--- turning on something ---');
     ores: () => new Set([1]), seed: () => null, owns: () => true, oreNear: () => false,
     say: (_a, line) => said.push(line),
     drawn: () => null, mind: () => null, raise: () => null,
+    // Nothing to make, build, sign, gather or eat: a defence is all that is
+    // under test, and none of these may pull it away.
+    couldMake: () => false, make: () => null, couldRaise: () => false,
+    couldSign: () => false, sign: () => null, short: () => null,
+    ripeNear: () => null, needsFood: () => false, hunger: () => 0,
+    famished: () => false, couldEat: () => false, eat: () => null,
   };
   const bracken = new Agent(folkById.get('sentinel')!, hooks);
   bracken.body.deploy(0, 0, 0);
