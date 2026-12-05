@@ -65,7 +65,7 @@ export interface CropDef {
  * earlier, and it survived because nothing checks. `tools/iconcheck.ts` now
  * does.
  */
-export const enum Produce {
+export enum Produce {
   Sunfruit = 113,
   Emberroot = 114,
   Frostmelon = 115,

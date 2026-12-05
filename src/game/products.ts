@@ -13,7 +13,7 @@ import { registerItemSource } from './items';
  * stack a hide into a wall.
  */
 
-export const enum Product {
+export enum Product {
   Wool = 90,
   Hide = 91,
   RawMeat = 92,

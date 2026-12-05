@@ -6,7 +6,7 @@
  * them by baked ambient-occlusion and the multi-sun lighting term.
  */
 
-export const enum Block {
+export enum Block {
   Air = 0,
   Regolith = 1,
   Crust = 2,

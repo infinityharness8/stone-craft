@@ -260,3 +260,6 @@ if (failures > 0) {
   process.exit(1);
 }
 console.log('All clear.\n');
+
+// A module, so the top-level `await`s above are allowed; it imports dynamically.
+export {};

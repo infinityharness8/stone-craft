@@ -154,7 +154,7 @@ console.log('\n--- somewhere to go ---');
     if (destinations(HOME, 0).some((d) => d.orb.id === o.id)) {
       fail(`${o.name} is offered as a destination`);
     }
-    if (skyFrom(HOME, 0).some((b) => b.id === o.id)) {
+    if (skyFrom(HOME, 0).some((b) => b.orb.id === o.id)) {
       fail(`${o.name} is drawn in the sky`);
     }
   }

@@ -12,7 +12,7 @@
     "start": "tsx server/index.ts",
     "preview": "vite preview",
     "test": "node scripts/run-checks.mjs",
-    "check": "tsc --noEmit && node scripts/chancecheck.mjs && node scripts/headercheck.mjs && node scripts/strikercheck.mjs && node scripts/rescuecheck.mjs && node scripts/latticecheck.mjs",
+    "check": "tsc --noEmit && tsc -p tsconfig.tools.json --noEmit && node scripts/chancecheck.mjs && node scripts/headercheck.mjs && node scripts/strikercheck.mjs && node scripts/rescuecheck.mjs && node scripts/latticecheck.mjs",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down",
     "db:reset": "docker compose down -v && docker compose up -d",
@@ -37,6 +37,7 @@
   "devDependencies": {
     "@shaderfrog/glsl-parser": "^7.0.1",
     "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
     "@types/pg": "^8.20.0",
     "@types/three": "^0.185.1",
     "tsx": "^4.23.1",

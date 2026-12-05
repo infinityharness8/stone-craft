@@ -12,7 +12,7 @@ import { BLOCKS, Block, blockName } from '../world/blocks';
  */
 export const ITEM_BASE = 64;
 
-export const enum Item {
+export enum Item {
   FluxCell = 64,
   PyronCore = 65,
   VoidLens = 66,

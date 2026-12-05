@@ -40,6 +40,10 @@ const body = {
   effort: 0,
   done: false,
   stuck: 0,
+  // What a job is cutting, which the client lights. Written by the jobs; the
+  // fixture only has to give them somewhere to write it.
+  cutting: null as { x: number; y: number; z: number } | null,
+  cutProgress: 0,
   say: (m: string) => said.push(m),
 };
 

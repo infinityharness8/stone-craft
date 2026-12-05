@@ -26,7 +26,7 @@ function recorder(): Record<string, unknown> {
     setTransform: note('setTransform'),
     fillRect: note('fillRect'),
     strokeRect: note('strokeRect'),
-    drawImage: (src: unknown, ...rest: unknown[]) => {
+    drawImage: (_src: unknown, ...rest: unknown[]) => {
       calls.push({ op: 'drawImage', args: rest.filter((a) => typeof a === 'number') as number[] });
     },
     clearRect: note('clearRect'),

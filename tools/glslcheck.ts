@@ -7,6 +7,7 @@
  * source through a GLSL grammar.
  */
 import { parser } from '@shaderfrog/glsl-parser';
+import type { ShaderMaterial } from 'three';
 import { readFileSync, readdirSync } from 'node:fs';
 
 
@@ -83,7 +84,7 @@ const mats = createTerrainMaterials({
   blockLightColor: [0, 0, 0], blockLightGain: 1,
 } as never);
 
-const m = (mats as Record<string, unknown>).opaque as {
+const m = (mats as unknown as Record<string, unknown>).opaque as {
   vertexShader: string; fragmentShader: string;
 };
 
@@ -116,7 +117,7 @@ const sources: Array<[string, string]> = [
  */
 {
   const sky = new Sky(createLightingState());
-  const mat = (sky as unknown as { mesh: { material: THREE.ShaderMaterial } }).mesh.material;
+  const mat = (sky as unknown as { mesh: { material: ShaderMaterial } }).mesh.material;
   sources.push(['sky vertex', mat.vertexShader]);
   sources.push(['sky fragment', mat.fragmentShader]);
 }
@@ -139,14 +140,14 @@ sources.push(...GATE_SHADERS);
 {
   const { LensComposite } = await import('../src/render/lens-composite');
   const lc = new LensComposite(4, 4);
-  const mat = lc.pass.material as THREE.ShaderMaterial;
+  const mat = lc.pass.material as ShaderMaterial;
   sources.push(['lens composite vertex', mat.vertexShader]);
   sources.push(['lens composite fragment', mat.fragmentShader]);
 }
 {
   const { NightVision } = await import('../src/render/night-vision');
   const nv = new NightVision();
-  const mat = nv.pass.material as THREE.ShaderMaterial;
+  const mat = nv.pass.material as ShaderMaterial;
   sources.push(['night vision vertex', mat.vertexShader]);
   sources.push(['night vision fragment', mat.fragmentShader]);
 }

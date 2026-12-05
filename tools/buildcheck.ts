@@ -57,7 +57,8 @@ const world = {
 } as never;
 
 const MAT = Block.Onyx;
-const PLAN = Array.from({ length: 10 }, (_, i) => ({ x: i, y: 40, z: 0 }));
+// `block: null` is the blueprint's "the chosen material" — here, MAT.
+const PLAN = Array.from({ length: 10 }, (_, i) => ({ x: i, y: 40, z: 0, block: null }));
 
 let said: string[] = [];
 let stock = 0;
@@ -71,6 +72,10 @@ const body = {
   effort: 0,
   done: false,
   stuck: 0,
+  // What a job is cutting, which the client lights. Written by the jobs; the
+  // fixture only has to give them somewhere to write it.
+  cutting: null as { x: number; y: number; z: number } | null,
+  cutProgress: 0,
   say: (m: string) => said.push(m),
 };
 
@@ -345,7 +350,9 @@ console.log('\n--- when the ground here is worked out ---');
   const spots: string[] = [];
   for (let i = 0; i < 200; i++) {
     job.update(body, ctx, 0.5);
-    if (body.goal) spots.push(`${Math.round(body.goal.x)},${Math.round(body.goal.z)}`);
+    // `job.update` sets the goal; TypeScript still remembers the `= null` above.
+    const goal = body.goal as THREE.Vector3 | null;
+    if (goal) spots.push(`${Math.round(goal.x)},${Math.round(goal.z)}`);
   }
 
   check('it goes looking rather than standing still', spots.length > 0,

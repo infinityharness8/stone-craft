@@ -52,7 +52,7 @@ class SlowApi {
 
 function rig() {
   const api = new SlowApi();
-  const world = new World(1);
+  const world = new World({ seed: 1, renderDistance: 1 } as never);
   // Only the two hooks Persistence installs are used here.
   const p = new Persistence(api as never, world as never);
   return { api, world, p };

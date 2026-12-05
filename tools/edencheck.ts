@@ -21,7 +21,7 @@ import { readFileSync } from 'node:fs';
 import { Spine, SPINE } from '../src/game/spine';
 import { CREATION } from '../src/game/chronology';
 import {
-  EdenScene, EARSHOT, GENESIS_3, gazeFor, holdFor, WITNESS,
+  EdenScene, EARSHOT, GENESIS_3, holdFor, WITNESS,
   type Deed, type Gaze, type Player, type SceneBody, type SceneWorld,
 } from '../src/game/eden-scene';
 import type { Act } from '../src/render/player-model';
