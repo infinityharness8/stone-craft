@@ -203,6 +203,7 @@ import {
   toolReach,
 } from './game/tools';
 import { Api } from './net/api';
+import { StateKeeper, httpStatePort } from './net/state-keeper';
 import { Persistence } from './net/persistence';
 import { HOTBAR_SLOTS, Hud } from './ui/hud';
 import { Minimap } from './ui/minimap';
@@ -1692,7 +1693,6 @@ function respawn(): void {
      * everything the player was carrying went into a table that had never been
      * saved and came back as the state from before they died.
      */
-    dropped.dirty = true;
     saveNow();
     /*
      * And the descent waits for this to come back.
@@ -1704,7 +1704,7 @@ function respawn(): void {
      * true long before it is asked.
      */
     heapWritten = false;
-    void api.saveMachines({ dropped: dropped.exportState() })
+    void keeper.flush(['dropped'])
       .finally(() => { heapWritten = true; });
 
     /*
@@ -4544,14 +4544,6 @@ const ARRIVAL_WAIT = 1.5;
 /** Seconds left of that wait. Zero means the body is the player's again. */
 let arriving = 0;
 
-/**
- * True from the moment a world is emptied until what belongs there has arrived.
- *
- * The one window in which saving is actively destructive: everything is cleared
- * and nothing has been read back, so a periodic write would record an empty
- * world as the truth about it.
- */
-let worldSettling = false;
 
 /**
  * The garden, and the two people put in it.
@@ -6590,9 +6582,7 @@ function arriveAt(bodyId: string): void {
    * you asked from — the client is the only thing that knows the difference
    * between standing on Cairn and standing under it.
    */
-  for (const it of [units, sealife, skylife, dropped, boats, figures, edenFolk, coils, animals]) {
-    it.clear();
-  }
+  animals.clear();
   folk.clear();
   if (bodyId === hereBody()) {
     void api.loadFolk().then((roster) => {
@@ -6602,12 +6592,6 @@ function arriveAt(bodyId: string): void {
       folk.load(roster as never);
     });
   }
-  /*
-   * The boards too, and they are exactly the case the note above describes: a
-   * sign is written *about somewhere*, so a board naming the road to the mill
-   * has no business standing on an airless moon.
-   */
-  signs.clear();
   /*
    * And whatever was flying over the last place.
    *
@@ -6620,67 +6604,19 @@ function arriveAt(bodyId: string): void {
   wyrmBreath.clear();
   greatDragon.clear();
   stockedBody = null;
-  shipwright.clear();
-  settlement.clear();
-  holdings.clear();
   procession.clear();
   processionBodies.clear();
-  for (const d of drakes) d.drake.clear();
 
   /*
-   * And then this world's own state, if it has any.
+   * And then this Body's own state.
    *
-   * Fetched rather than assumed empty: fly to Aurelith, build a village, fly
-   * home and come back, and it has to be there. That is the whole of what
-   * "anyone who flies there sees it" means for the things that are not blocks.
+   * Every Body store is emptied now and this Body's loaded when the read lands;
+   * nothing is written in between, and a Body that could not be read is not
+   * written at all. Which stores those are is said once, where they are
+   * registered — this used to be a second hand-written list, and when it drifted
+   * from boot's, dying wiped Cairn's domains, ark and drakes (#10).
    */
-  /*
-   * Nothing may be written while a world is being read.
-   *
-   * `arriveAt` empties everything that is not blocks and then fetches what
-   * belongs here — and the fetch is a round trip. The ten-second save does not
-   * know that, so a tick landing inside the gap writes the *cleared* state over
-   * whatever the world actually had: fly away and back, or die and come back,
-   * and the heap you dropped is gone. It cost a full inventory to find, and it
-   * was never specific to dying.
-   *
-   * Held from the clear to the load, and released whatever the load did — a
-   * failed read must not leave the game unable to save for the rest of the
-   * session.
-   */
-  worldSettling = true;
-  void api.loadMachines(bodyId).then((mine) => {
-    if (!mine || api.body !== bodyId) return;
-    machines.importSettings(mine as never);
-    units.importState(mine.units as never);
-    civic.importState(mine.civic as never);
-    sealife.importState(mine.sealife as never);
-    skylife.importState(mine.skylife as never);
-    dropped.importState(mine.dropped as never);
-    boats.load(mine.boats);
-    figures.load(mine.figures);
-    settlement.load(mine.village, (id) => buildingById.get(id));
-    signs.importState(mine.signs);
-    coils.load(mine.coils);
-    for (const c of coils.all()) pendingControlFix.push(c);
-    lattices.load(mine.lattices);
-    /*
-     * Everything cleared above comes back, not just most of it.
-     *
-     * These five were cleared and never reloaded, which bumped their versions,
-     * so the next ten-second save sent them empty — and the Realm merges by key,
-     * so empty replaced what was stored. `resurrect()` arrives home, so dying
-     * and coming back wrote empty domains, ark, Eden and both tamed drakes over
-     * Cairn's. `reloadcheck` holds this list against `boot()`'s.
-     */
-    drakeById.get('voidglow')?.drake.importState(mine.drake as never);
-    drakeById.get('stormglass')?.drake.importState(mine.drake2 as never);
-    edenFolk.load(mine.eden);
-    shipwright.load(mine.ark);
-    holdings.load(mine.domains);
-  }).finally(() => {
-    worldSettling = false;
-  });
+  void keeper.arrive(bodyId);
 
   hud.notify(`${orb.name} — ${orb.blurb}`);
 }
@@ -8458,6 +8394,13 @@ let PLAYER_NAME = 'local';
  */
 let PLAYER_LABEL = 'local';
 const api = new Api();
+/**
+ * What the Realm remembers, loaded and saved in one place. Every store is
+ * registered once, just before `boot()`; see `net/state-keeper.ts`.
+ */
+const keeper = new StateKeeper(httpStatePort(api), (row) => {
+  hud.notify(`Could not read ${row === '*' ? 'the Realm' : row} \u2014 it will not be saved this session`);
+});
 const loadout = new Loadout({
   onToolChanged: () => refreshToolModels(),
   onNotify: (m) => hud.notify(m),
@@ -8945,8 +8888,6 @@ const villageBodies = new VillageBodies(materials.opaque);
  * the valley is a shop you can use from a cave.
  */
 let trading: Villager | null = null;
-/** The town's version at the last write, so an unchanged town is not resaved. */
-let savedVillageVersion = -1;
 const TRADE_RANGE = 4.5;
 
 function showTrade(): void {
@@ -10332,7 +10273,6 @@ input.onPadFound = (name) => {
            */
           if (tuneCoil(hit.x, hit.z)) return true;
           const on = machines.toggleSwitch(hit.x, hit.y, hit.z);
-          machines.settingsDirty = true;
           hud.notify(`Switch ${on ? 'on' : 'off'}`);
           return true;
         },
@@ -14778,6 +14718,199 @@ function applySettings(settings: StoredSettings | undefined): void {
   }
 }
 
+/*
+ * What the Realm remembers: every saved store, registered once.
+ *
+ * This is the only list. `boot()`, `arriveAt()`, the ten-second save and the
+ * save on the way out all used to keep their own, and when `arriveAt`'s fell
+ * behind boot's, dying wiped Cairn's domains, ark and drakes (#10). Add a store
+ * here and it is loaded, emptied on arrival, and saved; leave it out and it is
+ * none of those, which is noticed the first time anybody reloads.
+ *
+ * `load` must leave the store holding exactly what it is given, and nothing
+ * when given nothing. Most stores' own loads skip empty input rather than
+ * emptying, so those are cleared first here.
+ *
+ * Scopes are as they have always been: Body state in the row of the Body you
+ * stand on, the gates in the Realm's row, and the account's year, chapters,
+ * scenes, the ark afloat and the fall loaded once and carried wherever you go.
+ * Moving the Account to a row of its own, and tamed drakes to their Member, are
+ * the next steps (GLOSSARY.md has the terms).
+ */
+{
+  const fresh = (store: { clear(): void }, load: (raw: unknown) => void) =>
+    (raw: unknown) => { store.clear(); load(raw); };
+  const voidglow = drakeById.get('voidglow')!.drake;
+  const stormglass = drakeById.get('stormglass')!.drake;
+
+  // The machines were saved as the row itself before there were keys.
+  // `units`, `civic` and `signs` were always sent on the way out as well; units
+  // keep no version, so they are only ever written alongside something else.
+  keeper.register({
+    key: null, scope: 'body', alwaysOnExit: true,
+    version: () => machines.settingsVersion,
+    save: () => machines.exportSettings(),
+    load: (raw) => machines.importSettings(raw as never),
+  });
+  keeper.register({
+    key: 'units', scope: 'body', alwaysOnExit: true,
+    version: () => 0,
+    save: () => units.exportState(),
+    load: fresh(units, (raw) => units.importState(raw as never)),
+  });
+  keeper.register({
+    key: 'civic', scope: 'body', alwaysOnExit: true,
+    version: () => civic.version,
+    save: () => civic.exportState(),
+    load: (raw) => civic.importState(raw as never),
+  });
+  // A sign is written *about somewhere*, so it belongs to the Body it stands on.
+  keeper.register({
+    key: 'signs', scope: 'body', alwaysOnExit: true,
+    version: () => signs.version,
+    save: () => signs.exportState(),
+    load: fresh(signs, (raw) => signs.importState(raw)),
+  });
+  keeper.register({
+    key: 'sealife', scope: 'body',
+    version: () => sealife.version,
+    save: () => sealife.exportState(),
+    load: fresh(sealife, (raw) => sealife.importState(raw as never)),
+  });
+  keeper.register({
+    key: 'skylife', scope: 'body',
+    version: () => skylife.version,
+    save: () => skylife.exportState(),
+    load: fresh(skylife, (raw) => skylife.importState(raw as never)),
+  });
+  // His key is `drake`, deliberately: renaming it would strand him. Hers is
+  // `drake2`. Both belong to their Member, not the Body; that move is next.
+  keeper.register({
+    key: 'drake', scope: 'body',
+    version: () => voidglow.version,
+    save: () => voidglow.exportState(),
+    load: fresh(voidglow, (raw) => voidglow.importState(raw as never)),
+  });
+  keeper.register({
+    key: 'drake2', scope: 'body',
+    version: () => stormglass.version,
+    save: () => stormglass.exportState(),
+    load: fresh(stormglass, (raw) => stormglass.importState(raw as never)),
+  });
+  keeper.register({
+    key: 'dropped', scope: 'body',
+    version: () => dropped.version,
+    save: () => dropped.exportState(),
+    load: fresh(dropped, (raw) => dropped.importState(raw as never)),
+  });
+  keeper.register({
+    key: 'boats', scope: 'body',
+    version: () => boats.version,
+    save: () => boats.toJSON(),
+    load: fresh(boats, (raw) => boats.load(raw)),
+  });
+  // Only Eden's two people; the garden is blocks and comes back with its chunks.
+  keeper.register({
+    key: 'eden', scope: 'body',
+    version: () => edenFolk.version,
+    save: () => edenFolk.toJSON(),
+    load: fresh(edenFolk, (raw) => edenFolk.load(raw)),
+  });
+  keeper.register({
+    key: 'figures', scope: 'body',
+    version: () => figures.version,
+    save: () => figures.toJSON(),
+    load: fresh(figures, (raw) => figures.load(raw)),
+  });
+  // How far along the ark was; she herself is blocks.
+  keeper.register({
+    key: 'ark', scope: 'body',
+    version: () => shipwright.version,
+    save: () => shipwright.toJSON(),
+    load: fresh(shipwright, (raw) => shipwright.load(raw)),
+  });
+  // Which houses are plots and who lives in them: blocks cannot say.
+  keeper.register({
+    key: 'village', scope: 'body',
+    version: () => settlement.version,
+    save: () => settlement.toJSON(),
+    load: fresh(settlement, (raw) => settlement.load(raw, (id) => buildingById.get(id))),
+  });
+  keeper.register({
+    key: 'domains', scope: 'body',
+    version: () => holdings.version,
+    save: () => holdings.toJSON(),
+    load: fresh(holdings, (raw) => holdings.load(raw)),
+  });
+  /*
+   * The coils' tuning; their structure is recorded edits. Every control is put
+   * the right way up once its chunk arrives: coils raised before the facing was
+   * written have a button drawn upside down a block above its pedestal, and
+   * this is the one place they are read.
+   */
+  keeper.register({
+    key: 'coils', scope: 'body',
+    version: () => coils.version,
+    save: () => coils.toJSON(),
+    load: fresh(coils, (raw) => {
+      coils.load(raw);
+      for (const c of coils.all()) pendingControlFix.push(c);
+    }),
+  });
+  keeper.register({
+    key: 'lattices', scope: 'body',
+    version: () => lattices.version,
+    save: () => lattices.toJSON(),
+    load: (raw) => lattices.load(raw),
+  });
+
+  // The Account: loaded once, carried wherever you go.
+  keeper.register({
+    key: 'calendar', scope: 'account',
+    version: () => calendar.version,
+    save: () => calendar.toJSON(),
+    load: (raw) => calendar.load(raw),
+  });
+  // What has come to pass, and which of it anybody saw.
+  keeper.register({
+    key: 'spine', scope: 'account',
+    version: () => spine.version,
+    save: () => spine.toJSON(),
+    load: (raw) => spine.load(raw),
+  });
+  keeper.register({
+    key: 'scenes', scope: 'account',
+    version: () => scenes.version,
+    save: () => scenes.toJSON(),
+    load: (raw) => {
+      scenes.load(raw);
+      stage.setScenes(playable(), editingId);
+    },
+  });
+  keeper.register({
+    key: 'voyage', scope: 'account',
+    version: () => voyage.version,
+    save: () => voyage.toJSON(),
+    load: (raw) => voyage.load(raw),
+  });
+  // The fall, as deeds done. The spine reads these; losing them un-falls the world.
+  keeper.register({
+    key: 'fall', scope: 'account',
+    version: () => edenScene.version,
+    save: () => edenScene.toJSON(),
+    load: (raw) => edenScene.load(raw),
+  });
+
+  // A bridge with one end on Cairn and the other on Aurelith belongs to
+  // neither, so the gates are kept in the Realm's row.
+  keeper.register({
+    key: 'gates', scope: 'realm',
+    version: () => gates.version,
+    save: () => gates.toJSON(),
+    load: (raw) => gates.load(raw),
+  });
+}
+
 async function boot(): Promise<void> {
   // A short window only. Long enough to ride out a server that is a moment
   // behind (npm run dev now sequences them, so this is the fallback path),
@@ -14851,85 +14984,10 @@ async function boot(): Promise<void> {
   }
   loadout.ensureLance();
   if (connected) {
-    const saved = await api.loadMachines() as (Record<string, unknown> | null);
-    machines.importSettings(saved as never);
-    // Units ride the same per-world blob rather than getting a route of their
-    // own: it is already fetched here, already per-world, and already the
-    // place miscellaneous world state lives.
-    units.importState(saved?.units as never);
-    civic.importState(saved?.civic as never);
-    // Stocked water rides along for the same reasons.
-    sealife.importState(saved?.sealife as never);
-    skylife.importState(saved?.skylife as never);
-    // And the drake, who is world state in the same sense a stocked bay is:
-    // one animal, in one place, belonging to this world.
-    /*
-     * His key is unchanged, deliberately.
-     *
-     * A world already has a drake saved under `drake`, and renaming the field
-     * to something tidier would strand him. The second one gets a key of her
-     * own rather than the pair being rewritten into a keyed object.
-     */
-    drakeById.get('voidglow')?.drake.importState(saved?.drake as never);
-    drakeById.get('stormglass')?.drake.importState(saved?.drake2 as never);
-    // Things left on the floor are the player's possessions, so they come back.
-    dropped.importState(saved?.dropped as never);
-    boats.load(saved?.boats);
-    /*
-     * And the gate network, which is world state in the strongest sense here:
-     * the paving is blocks and comes back with the chunk, but *which two gates
-     * are a bridge* exists nowhere in the world at all. Lose this and you are
-     * left with a field of monuments that no longer go anywhere.
-     */
-    /*
-     * The gates come from the *system's* row, not this world's.
-     *
-     * A bridge with one end on Cairn and the other on Aurelith belongs to
-     * neither, and has to be whole from either end — so it cannot live in a
-     * blob that is swapped out every time you land somewhere.
-     */
-    const realm = await api.loadMachines(Api.REALM) as (Record<string, unknown> | null);
-    gates.load(realm?.gates);
-    // The garden is blocks and comes back with its chunks. Only the two people
-    // in it are not, so they are the only part of Eden that is saved.
-    signs.importState(saved?.signs);
-    edenFolk.load(saved?.eden);
-    /*
-     * And the films. A scene is written against a place — marks are positions,
-     * the cast stands where the garden is — so it belongs to the world rather
-     * than to whoever happens to be looking at it, exactly as the village does.
-     */
-    figures.load(saved?.figures);
-    // The ark is blocks and comes back with its chunks; this is only how far
-    // along she was, so a scene can go on driving the build.
-    shipwright.load(saved?.ark);
-    voyage.load(saved?.voyage);
-    scenes.load(saved?.scenes);
-    stage.setScenes(playable(), editingId);
-    /*
-     * And the town. The houses were never in danger — they are world blocks —
-     * but which of them is a *plot* and who lives in it is not something blocks
-     * can say, so without this a reloaded village is a street of empty homes
-     * that nobody will ever move into.
-     */
-    settlement.load(saved?.village, (id) => buildingById.get(id));
-    calendar.load(saved?.calendar);
-    holdings.load(saved?.domains);
-    spine.load(saved?.spine);
-    coils.load(saved?.coils);
-    lattices.load(saved?.lattices);
-    /*
-     * Put every existing control the right way up.
-     *
-     * Coils raised before the facing was written have a button with a meta of
-     * zero, which draws it hanging a block above its pedestal, upside down.
-     * They cannot fix themselves and there is no migration to run, so the
-     * repair happens where the coils are read. Deferred because the blocks are
-     * not in the world yet — chunks stream in over the following seconds, and
-     * `fixControl` leaves a cell alone unless it actually holds a button.
-     */
-    for (const c of coils.all()) pendingControlFix.push(c);
-    edenScene.load(saved?.fall);
+    // Everything the Realm remembers, for the Body we are standing on, the
+    // Realm and the Account. Who is loaded from where is said once, where each
+    // store is registered just above `boot()`.
+    await keeper.boot(api.body);
     roster.refresh();
     /*
      * And then look for buildings the save never knew about.
@@ -15250,7 +15308,7 @@ function collectSave() {
  * and must not offer one.
  */
 function mayWriteRoster(): boolean {
-  return !worldSettling && flight.body === hereBody();
+  return !keeper.settling && flight.body === hereBody();
 }
 
 /** Said once, not every ten seconds. */
@@ -15288,141 +15346,10 @@ setInterval(() => {
   }
   void persistence.flush();
   /*
-   * Saved when anything a player arranged has changed.
-   *
-   * Sealife has its own dirty flag rather than riding on the machines one:
-   * stocking a bay does not touch a machine, so gated on that alone a hundred
-   * fish were never written and never came back.
+   * And what the Realm remembers: every row with a change in it, never while a
+   * Body is still arriving, and never a row that could not be read.
    */
-  const drakesDirty = drakes.some((d) => d.drake.dirty);
-  const villageDirty = settlement.version !== savedVillageVersion
-    || boats.version > 0 || gates.version > 0 || edenFolk.version > 0
-    || scenes.version > 0 || figures.version > 0 || shipwright.version > 0 || voyage.version > 0
-    || calendar.version > 0 || holdings.version > 0 || spine.version > 0
-    || coils.version > 0
-    || lattices.version > 0
-    /*
-     * The seats of government, and the banks.
-     *
-     * Left out of this list when `civic` was added, which meant raising a
-     * Treasury bumped a version nothing ever asked about: the periodic save
-     * never fired, the pagehide save was cancelled by the page going away, and
-     * a reload came back to a Realm with no Treasury, no bank and no teller
-     * standing at either. The building was still there in blocks; the Realm had
-     * simply forgotten where it was.
-     */
-    || civic.version > 0
-    || signs.version > 0
-
-    || edenScene.version > 0;
-  if (coils.version > 0) coils.version = 0;
-  if (lattices.version > 0) lattices.version = 0;
-  if (calendar.version > 0) calendar.version = 0;
-  if (holdings.version > 0) holdings.version = 0;
-  if (spine.version > 0) spine.version = 0;
-  if (edenScene.version > 0) edenScene.version = 0;
-  if (boats.version > 0) boats.version = 0;
-  /*
-   * The gates are *not* cleared here, and the omission is the whole point.
-   *
-   * Everything else in this list rides in the one payload below, so zeroing it
-   * up here is harmless — `villageDirty` was read a moment ago and already says
-   * the write is coming. The gates stopped riding in that payload when a bridge
-   * was allowed to span two worlds: they go to the system's row now, in a write
-   * of their own, and that write is gated on `gates.version` all over again.
-   *
-   * Clearing it here therefore ran the guard down to zero a few lines before
-   * the guard was read, so the branch that saves them could never be taken. A
-   * gate placed after that shipped survived exactly as long as the tab did.
-   */
-  if (edenFolk.version > 0) edenFolk.version = 0;
-  if (scenes.version > 0) scenes.version = 0;
-  if (figures.version > 0) figures.version = 0;
-  if (shipwright.version > 0) shipwright.version = 0;
-  if (voyage.version > 0) voyage.version = 0;
-  /*
-   * Never while a world is still arriving. See `worldSettling`.
-   *
-   * The dirty flags are all true at this moment — `arriveAt` cleared every one
-   * of these entities and bumped their versions doing it — so this is precisely
-   * the tick that would write an empty world over a full one.
-   */
-  if (!worldSettling
-    && (machines.settingsDirty || sealife.dirty || skylife.dirty || drakesDirty
-      || dropped.dirty || villageDirty)) {
-    savedVillageVersion = settlement.version;
-    civic.version = 0;
-    signs.version = 0;
-    machines.settingsDirty = false;
-    sealife.dirty = false;
-    skylife.dirty = false;
-    for (const d of drakes) d.drake.dirty = false;
-    dropped.dirty = false;
-    /*
-     * The gates go to the system's row rather than this world's. See the load.
-     *
-     * A bridge belongs to the world for a stronger reason than a moored hull
-     * does: it is the only record anywhere that these two structures are the
-     * same journey. The paving comes back with the chunk either side; which two
-     * rings are one bridge exists nowhere else.
-     */
-    if (gates.version > 0) {
-      gates.version = 0;
-      void api.saveMachines({ gates: gates.toJSON() }, Api.REALM);
-    }
-    void api.saveMachines({
-      ...machines.exportSettings(),
-      units: units.exportState(),
-      civic: civic.exportState(),
-      /*
-       * The boards, and they belong to the world for the plainest reason any
-       * of this does: a sign exists to be read by somebody else. Kept in the
-       * player's own settings it would be a note you wrote to yourself that
-       * nobody else could see, which is the one thing a sign is not.
-       */
-      signs: signs.exportState(),
-      sealife: sealife.exportState(),
-      skylife: skylife.exportState(),
-      drake: drakeById.get('voidglow')!.drake.exportState(),
-      drake2: drakeById.get('stormglass')!.drake.exportState(),
-      dropped: dropped.exportState(),
-      // A moored hull is scenery, and scenery belongs to the world.
-      boats: boats.toJSON(),
-      eden: edenFolk.toJSON(),
-      scenes: scenes.toJSON(),
-      // People you stood up belong to the world, like the village and the gates.
-      figures: figures.toJSON(),
-      ark: shipwright.toJSON(),
-      voyage: voyage.toJSON(),
-      /*
-       * The town belongs to the *world*, not to whoever happens to be looking
-       * at it — a village in a shared realm is the same village for everybody
-       * — so it rides with the sealife and the drakes rather than in a
-       * player's own settings.
-       */
-      village: settlement.toJSON(),
-      /*
-       * The year, for the same reason as the village: two people in one realm
-       * are standing in the same year, or it is not one place.
-       */
-      calendar: calendar.toJSON(),
-      /* Where you designated each place. The features themselves are ordinary
-       * recorded edits and are already in the world. */
-      domains: holdings.toJSON(),
-      /* What has come to pass, and which of it anybody saw. */
-      spine: spine.toJSON(),
-      /*
-       * The coils. Their structure is recorded edits like anything else built;
-       * what rides here is the tuning, which no arrangement of blocks implies.
-       */
-      coils: coils.toJSON(),
-      /* Where each Neural Lattice stands. What it shows is the Realm's. */
-      lattices: lattices.toJSON(),
-      /* The fall, as deeds done. The spine reads these, so losing them would
-       * un-fall the world on the next load. */
-      fall: edenScene.toJSON(),
-    });
-  }
+  void keeper.tick();
 }, 10_000);
 
 /*
@@ -15493,31 +15420,10 @@ window.addEventListener('pagehide', () => {
    * `keepalive`, for the same reason `savePlayerBeacon` uses it: a plain fetch
    * started while the page is going away is cancelled mid-flight, so the last
    * write of a session — the one most worth keeping — is the one that never
-   * arrives.
+   * arrives. Every changed row goes, plus what was always sent here: whatever
+   * was just written on a board is the commonest thing to close a tab after.
    */
-  api.saveMachinesBeacon({
-    ...machines.exportSettings(),
-    units: units.exportState(),
-    civic: civic.exportState(),
-    // Whatever was just written on a board. The ten-second tick is no use to
-    // somebody who types a line and closes the tab, and that is precisely the
-    // shape of the thing people do with a sign.
-    signs: signs.exportState(),
-  });
-  /*
-   * And the gates, to their own row, for the same reason they have one.
-   *
-   * Only when something actually changed. That row is the whole realm's, not
-   * this player's — a client that failed to read it and then wrote an empty
-   * list would take everybody's bridges down with it, which is the shape of the
-   * save-loss this codebase has already been bitten by once. `version` is only
-   * above zero if *this* session raised or dropped a gate, so it is both the
-   * dirty flag and the proof that the list being written is a real one.
-   */
-  if (gates.version > 0) {
-    gates.version = 0;
-    api.saveMachinesBeacon({ gates: gates.toJSON() }, Api.REALM);
-  }
+  keeper.beacon();
 });
 
 void boot().then(() => {
@@ -15573,7 +15479,7 @@ Object.assign(window as unknown as Record<string, unknown>, {
     machines.releaseAll();
     await persistence.flush();
     await api.savePlayer(PLAYER_NAME, collectSave());
-    await api.saveMachines(machines.exportSettings());
+    await keeper.tick();
   },
   __setTime: (t: number) => {
     timeOfDay = ((t % 1) + 1) % 1;

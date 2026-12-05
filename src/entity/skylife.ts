@@ -110,7 +110,11 @@ export class Skylife {
    * this file knows what a wingbeat is and nothing about particles.
    */
   readonly splashes: Array<{ x: number; y: number; z: number; power: number }> = [];
-  dirty = false;
+  /**
+   * Rises whenever saved state changes; only this class moves it. The State
+   * keeper remembers the value it last saved, so nothing outside resets it.
+   */
+  version = 0;
 
   constructor(
     private readonly world: SkyWorld,
@@ -254,7 +258,7 @@ export class Skylife {
   }
 
   release(kind: SkyKind, count: number, x: number, y: number, z: number, spread: number): number {
-    this.dirty = true;
+    this.version++;
     let placed = 0;
     for (let i = 0; i < count; i++) {
       const px = x + (Math.random() - 0.5) * spread;
@@ -366,7 +370,7 @@ export class Skylife {
       this.all.splice(i, 1);
       taken++;
     }
-    if (taken > 0) this.dirty = true;
+    if (taken > 0) this.version++;
     return taken;
   }
 

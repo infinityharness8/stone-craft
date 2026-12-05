@@ -83,7 +83,11 @@ export class Dropped {
   get lying(): readonly Drop[] {
     return this.items;
   }
-  dirty = false;
+  /**
+   * Rises whenever saved state changes; only this class moves it. The State
+   * keeper remembers the value it last saved, so nothing outside resets it.
+   */
+  version = 0;
 
   private readonly tmp = new THREE.Vector3();
   private readonly tmpB = new THREE.Vector3();
@@ -190,7 +194,7 @@ export class Dropped {
       rested: false,
       mesh,
     });
-    this.dirty = true;
+    this.version++;
   }
 
   private retire(index: number): Drop {
@@ -212,7 +216,7 @@ export class Dropped {
       }
     });
     this.items.splice(index, 1);
-    this.dirty = true;
+    this.version++;
     return d;
   }
 
@@ -329,7 +333,6 @@ export class Dropped {
       const d = this.items[this.items.length - 1];
       if (d) d.rested = true;
     }
-    this.dirty = false;
   }
 
   clear(): void {
