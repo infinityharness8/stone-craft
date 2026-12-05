@@ -331,8 +331,8 @@ app.get('/api/worlds/:id/machines', wrap(async (req, res) => {
     return;
   }
   const { rows } = await pool.query(
-    'SELECT data FROM machine_settings WHERE world_id = $1',
-    [worldId],
+    'SELECT data FROM machine_settings WHERE world_id = $1 AND body = $2',
+    [worldId, bodyOf(req.query.body)],
   );
   res.json(rows[0]?.data ?? {});
 }));
@@ -343,14 +343,30 @@ app.put('/api/worlds/:id/machines', wrap(async (req, res) => {
     res.status(400).json({ error: 'bad world id' });
     return;
   }
+  /*
+   * Merged by key, as the Realm does: a key that is not sent is left alone.
+   *
+   * This replaced the whole document, and the client now sends only what
+   * changed — so a save carrying `{ signs }` would have emptied everything
+   * else. It already did on dying (`{ dropped }`) and on raising a gate
+   * (`{ gates }`), each of which wiped the rest of the world locally. The
+   * session claim is the Realm's to check; here it is only stripped, so it is
+   * never stored as if it were a subsystem.
+   */
+  const { session: _session, ...incoming } = (req.body ?? {}) as Record<string, unknown>;
   await pool.query(
-    `INSERT INTO machine_settings (world_id, data) VALUES ($1, $2)
-     ON CONFLICT (world_id) DO UPDATE
-       SET data = EXCLUDED.data, updated_at = now()`,
-    [worldId, req.body ?? {}],
+    `INSERT INTO machine_settings (world_id, body, data) VALUES ($1, $2, $3)
+     ON CONFLICT (world_id, body) DO UPDATE
+       SET data = machine_settings.data || EXCLUDED.data, updated_at = now()`,
+    [worldId, bodyOf(req.query.body), incoming],
   );
   res.json({ ok: true });
 }));
+
+/** Which Body a world-state request is for: Cairn unless it says, `*` for the Realm. */
+function bodyOf(raw: unknown): string {
+  return typeof raw === 'string' && /^[a-z*][a-z0-9*-]{0,63}$/.test(raw) ? raw : 'cairn';
+}
 
 // Serve the production bundle when it exists; in dev, Vite proxies here.
 const dist = join(here, '..', 'dist');

@@ -67,7 +67,7 @@ class MemoryPort implements StatePort {
 class Store implements Kept {
   items: string[] = [];
   private v = 0;
-  constructor(readonly key: string, readonly scope: Scope, readonly alwaysOnExit = false) {}
+  constructor(readonly key: string, readonly scope: Scope) {}
   add(x: string): void { this.items.push(x); this.v++; }
   version(): number { return this.v; }
   save(): unknown { return { items: [...this.items] }; }
@@ -75,6 +75,15 @@ class Store implements Kept {
     this.items = [...((raw as { items?: string[] } | undefined)?.items ?? [])];
     this.v++; // as the real stores do: loading counts as a change to them
   }
+}
+
+/** A store with no version, like the soldiers: compared by what it would save. */
+class Drifting implements Kept {
+  readonly scope: Scope = 'body';
+  at = 0;
+  constructor(readonly key: string) {}
+  save(): unknown { return { at: Math.round(this.at * 10) / 10 }; }
+  load(raw: unknown): void { this.at = (raw as { at?: number } | undefined)?.at ?? 0; }
 }
 
 /** A Realm with Cairn's domains and ark, a drake, the year and a bridge saved. */
@@ -95,7 +104,7 @@ function realm() {
     domains: new Store('domains', 'body'),
     ark: new Store('ark', 'body'),
     drake: new Store('drake', 'body'),
-    signs: new Store('signs', 'body', true),
+    signs: new Store('signs', 'body'),
     calendar: new Store('calendar', 'account'),
     gates: new Store('gates', 'realm'),
   };
@@ -201,6 +210,9 @@ console.log('\n--- what gets written ---');
   s.domains.add('ararat');
   await keeper.tick();
   check('a change writes its row', writesTo(port, 'cairn').length === 1);
+  check('  carrying only what changed',
+    Object.keys(writesTo(port, 'cairn')[0]?.doc ?? {}).join() === 'domains',
+    Object.keys(writesTo(port, 'cairn')[0]?.doc ?? {}).join());
   check('  and not a row with nothing changed', writesTo(port, REALM_ROW).length === 0);
   await keeper.tick();
   check('a second tick with nothing new writes nothing', port.writes.length === 1);
@@ -211,12 +223,52 @@ console.log('\n--- what gets written ---');
   check('  and only there', !('gates' in (writesTo(port, 'cairn').at(-1)?.doc ?? {})));
 }
 
+console.log('\n--- two Members on one Body ---');
+{
+  /*
+   * The Realm merges a row by key. Writing the whole row meant every save also
+   * wrote this session's copy of everything it had *not* touched — so another
+   * Member's new sign, written a moment ago, was replaced by this session's
+   * stale list the next time it saved anything at all.
+   */
+  const { port, keeper, s } = realm();
+  await keeper.boot('cairn');
+  const theirs = port.rows.get('cairn')!;
+  port.rows.set('cairn', { ...theirs, signs: { items: ['to the mill', 'theirs, just now'] } });
+  s.domains.add('mine, just now');
+  await keeper.tick();
+  const row = port.rows.get('cairn') as Record<string, { items: string[] }>;
+  check('my change lands', row.domains.items.includes('mine, just now'));
+  check('  and theirs survives it', row.signs.items.includes('theirs, just now'), row.signs.items.join());
+}
+
+console.log('\n--- a store with no version ---');
+{
+  const port = new MemoryPort();
+  const keeper = new StateKeeper(port);
+  const field = new Drifting('units');
+  keeper.register(field);
+  await keeper.boot('cairn');
+  field.at = 0.02;
+  await keeper.tick();
+  check('is not written for a change too small to save', port.writes.length === 0, `${port.writes.length} writes`);
+  field.at = 3;
+  await keeper.tick();
+  check('  and is when what it would save moves', port.writes.length === 1);
+  await keeper.tick();
+  check('  and not again until it moves again', port.writes.length === 1);
+}
+
 console.log('\n--- on the way out ---');
 {
   const { port, keeper, s } = realm();
   await keeper.boot('cairn');
   keeper.beacon();
-  check('an untouched session still sends what it always did',
+  check('an untouched session sends nothing', port.writes.length === 0,
+    JSON.stringify(port.writes.map((w) => Object.keys(w.doc))));
+  s.signs.add('typed, then the tab closed');
+  keeper.beacon();
+  check('a line written since the last tick is sent',
     port.writes.length === 1 && Object.keys(port.writes[0].doc).join() === 'signs',
     JSON.stringify(port.writes.map((w) => Object.keys(w.doc))));
   port.writes = [];

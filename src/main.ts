@@ -14744,29 +14744,28 @@ function applySettings(settings: StoredSettings | undefined): void {
   const stormglass = drakeById.get('stormglass')!.drake;
 
   // The machines were saved as the row itself before there were keys.
-  // `units`, `civic` and `signs` were always sent on the way out as well; units
-  // keep no version, so they are only ever written alongside something else.
   keeper.register({
-    key: null, scope: 'body', alwaysOnExit: true,
+    key: null, scope: 'body',
     version: () => machines.settingsVersion,
     save: () => machines.exportSettings(),
     load: (raw) => machines.importSettings(raw as never),
   });
+  // No version: soldiers move every frame, so the field is compared by what it
+  // would save (positions rounded to a tenth), and written when that moves.
   keeper.register({
-    key: 'units', scope: 'body', alwaysOnExit: true,
-    version: () => 0,
+    key: 'units', scope: 'body',
     save: () => units.exportState(),
     load: fresh(units, (raw) => units.importState(raw as never)),
   });
   keeper.register({
-    key: 'civic', scope: 'body', alwaysOnExit: true,
+    key: 'civic', scope: 'body',
     version: () => civic.version,
     save: () => civic.exportState(),
     load: (raw) => civic.importState(raw as never),
   });
   // A sign is written *about somewhere*, so it belongs to the Body it stands on.
   keeper.register({
-    key: 'signs', scope: 'body', alwaysOnExit: true,
+    key: 'signs', scope: 'body',
     version: () => signs.version,
     save: () => signs.exportState(),
     load: fresh(signs, (raw) => signs.importState(raw)),
