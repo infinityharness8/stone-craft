@@ -1,0 +1,22 @@
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: stonecraft-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: stonecraft
+      POSTGRES_PASSWORD: stonecraft
+      POSTGRES_DB: stonecraft
+    # 5433 on the host so this never collides with an existing local Postgres.
+    ports:
+      - "5433:5432"
+    volumes:
+      - stonecraft-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stonecraft -d stonecraft"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  stonecraft-data:

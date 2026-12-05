@@ -1,0 +1,16 @@
+Sound effects in this folder are by Kenney (https://kenney.nl), released under
+Creative Commons Zero (CC0): https://creativecommons.org/publicdomain/zero/1.0/
+
+Free to use in personal, educational and commercial projects. Crediting Kenney
+is not required — this file exists because it is the decent thing to do, and
+because the Stone Realm sits behind a membership, where "free to download" and
+"free to ship" are not the same test.
+
+Packs drawn from:
+  Impact Sounds     — mining impacts, glass, footsteps
+  Interface Sounds  — the button rotation, panels, confirmations, blade ignition
+  Sci-Fi Sounds     — beams, force fields, gates, explosion crack
+  Digital Audio     — beams, button taps, blade ignition, tricorder controls
+
+Everything else the game makes a noise with is synthesised at runtime and ships
+no file at all. See src/audio/foley.ts.

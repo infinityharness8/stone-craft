@@ -1,0 +1,21 @@
+
+# The raw sound packs. Ten megabytes of Kenney's originals, of which about
+# three hundred kilobytes are curated into public/sfx and shipped. Keeping the
+# rest out of the repo rather than deleting it: it is the source for anything
+# added later, and it is not a build input.
+audio-source/
+
+# Installed packages and build output — all rebuilt from source
+node_modules/
+dist/
+dist-embed/
+dist-observatory/
+.next/
+
+# Database dumps can contain player data
+backups/
+
+# Local-only files
+*.log
+.env*
+.claude/settings.local.json

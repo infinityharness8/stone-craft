@@ -1,0 +1,4282 @@
+:root {
+  --accent: #6ee9ff;
+  --accent-dim: rgba(110, 233, 255, 0.35);
+  --panel: rgba(8, 14, 22, 0.62);
+  --edge: rgba(110, 233, 255, 0.22);
+  --text: #d8f2fa;
+  --muted: rgba(216, 242, 250, 0.5);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #05070c;
+  color: var(--text);
+  font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+
+#viewport {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#ui {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+/*
+ * Text controls are exempt from the overlay's ban on selecting.
+ *
+ * `#ui` turns selection off because the HUD is dragged, not read — a look-drag
+ * that begins on a panel edge would otherwise paint the whole interface blue.
+ * But `user-select` inherits, and every input and textarea inside the overlay
+ * inherited it. On a desktop that is invisible, because typing still works and
+ * Ctrl+V never consults it.
+ *
+ * On a phone it removes the selection handles, and the paste callout comes with
+ * them. So a Member could type a cause into the Court panel and could not paste
+ * one — which is exactly backwards, because the long filings are the ones
+ * written somewhere else first. Found by somebody unable to file a petition
+ * they had already drafted.
+ */
+#ui input,
+#ui textarea,
+#ui [contenteditable] {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* ---------------------------------------------------------------- panels */
+
+.panel {
+  position: absolute;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-radius: 2px;
+  padding: 12px 14px;
+  letter-spacing: 0.04em;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 18px 50px rgba(0, 0, 0, 0.5);
+}
+
+/* A single hairline of accent along the top edge — the sci-fi HUD tell. */
+.panel::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 10%;
+  right: 10%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  opacity: 0.8;
+}
+
+.stats { top: 18px; left: 18px; min-width: 236px; }
+
+.stats .row {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  line-height: 1.85;
+}
+
+.stats .row span {
+  color: var(--muted);
+  text-transform: uppercase;
+  font-size: 10px;
+  letter-spacing: 0.16em;
+}
+
+.stats .row b {
+  font-weight: 500;
+  color: var(--text);
+  text-shadow: 0 0 12px var(--accent-dim);
+}
+
+.help {
+  top: 18px;
+  right: 18px;
+  max-width: 320px;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.help.hidden {
+  opacity: 0;
+  transform: translateX(12px);
+}
+
+.help h3 {
+  margin: 0 0 8px;
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.help ul { margin: 0; padding-left: 14px; line-height: 1.9; color: var(--muted); }
+.help b { color: var(--text); font-weight: 500; }
+
+/* ------------------------------------------------------------- crosshair */
+
+.crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 22px;
+  height: 22px;
+  transform: translate(-50%, -50%);
+  opacity: 0.85;
+}
+
+.crosshair span {
+  position: absolute;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+}
+
+.crosshair span:first-child {
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: 1px;
+  transform: translateY(-50%);
+}
+
+.crosshair span:last-child {
+  left: 50%;
+  top: 0;
+  height: 100%;
+  width: 1px;
+  transform: translateX(-50%);
+}
+
+.target {
+  position: absolute;
+  top: calc(50% + 26px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--accent);
+  text-shadow: 0 0 14px var(--accent-dim);
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  white-space: nowrap;
+}
+
+.target.visible { opacity: 0.9; }
+
+/* ---------------------------------------------------------------- hotbar */
+
+/* The hotbar must always fit the screen it is on.
+
+   It did not. Nine 46px slots with 8px gaps and padding come to 496px, and a
+   phone viewport is under 400 — so, centred with a -50% transform, it hung
+   about fifty pixels off each edge and took the first and last slot with it.
+   Two of every nine items were unreachable, and because the clipped slots were
+   the ones either side of a page break, the bar read as though those items
+   simply did not exist: page five ended at Cobalt Plate, page six began at
+   Pyron Core, and the Glass between them was off-screen.
+
+   So the bar is capped to the viewport and the slots are allowed to shrink to
+   suit. `aspect-ratio` keeps them square as they do, and on a desktop the cap
+   never binds so nothing changes there. Anything added to the bar in future is
+   covered by construction rather than by a breakpoint that has to be
+   remembered. */
+.hotbar {
+  position: absolute;
+  bottom: 34px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  box-sizing: border-box;
+  max-width: calc(100vw - 8px);
+  gap: clamp(2px, 1.1vw, 8px);
+  padding: clamp(3px, 1vw, 8px);
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 2px;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.slot {
+  position: relative;
+  /* Sized as 46px but allowed to shrink, so nine of them always fit. */
+  flex: 0 1 46px;
+  width: 46px;
+  min-width: 0;
+  aspect-ratio: 1;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: grid;
+  place-items: center;
+  transition: border-color 0.18s ease, transform 0.18s ease;
+}
+
+.slot.active {
+  border-color: var(--accent);
+  transform: translateY(-4px);
+  box-shadow: 0 0 18px var(--accent-dim);
+}
+
+.swatch {
+  /* Follows the slot down rather than sitting at a fixed 26px, or a shrunken
+     slot would be mostly border. */
+  width: 58%;
+  aspect-ratio: 1;
+  /* Bevel reads as an isometric block face without needing a texture. */
+  background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.35), rgba(0, 0, 0, 0.3));
+  background-blend-mode: overlay;
+}
+
+.slot .num {
+  position: absolute;
+  bottom: 2px;
+  right: 4px;
+  font-size: 9px;
+  color: var(--muted);
+}
+
+.slot-name {
+  position: absolute;
+  bottom: 92px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--text);
+  text-shadow: 0 0 16px var(--accent-dim);
+  opacity: 0;
+  white-space: nowrap;
+}
+
+.slot-name.flash { animation: fade 2s ease forwards; }
+
+@keyframes fade {
+  0%, 55% { opacity: 0.95; }
+  100% { opacity: 0; }
+}
+
+/* --------------------------------------------------------------- overlay */
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at center, rgba(5, 10, 18, 0.55), rgba(2, 4, 8, 0.9));
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  pointer-events: auto;
+  cursor: pointer;
+  transition: opacity 0.4s ease;
+}
+
+.overlay.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.overlay-inner { text-align: center; }
+
+.overlay h1 {
+  margin: 0;
+  font-size: clamp(38px, 9vw, 86px);
+  font-weight: 200;
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+  color: #eaf9ff;
+  text-shadow: 0 0 60px rgba(110, 233, 255, 0.55);
+}
+
+.overlay h1 span { color: var(--accent); }
+
+.tagline {
+  margin: 14px 0 34px;
+  color: var(--muted);
+  letter-spacing: 0.14em;
+  font-size: 12px;
+}
+
+.overlay button {
+  pointer-events: none;
+  background: transparent;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  padding: 12px 34px;
+  font: inherit;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  font-size: 11px;
+  border-radius: 2px;
+  box-shadow: 0 0 26px var(--accent-dim), inset 0 0 26px rgba(110, 233, 255, 0.08);
+  animation: pulse 2.6s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% { box-shadow: 0 0 42px var(--accent-dim), inset 0 0 34px rgba(110, 233, 255, 0.16); }
+}
+
+/* ------------------------------------------------------- mining progress */
+
+.progress {
+  position: absolute;
+  top: calc(50% + 44px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 132px;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+  overflow: hidden;
+}
+
+.progress.visible { opacity: 1; }
+
+.progress-bar {
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, var(--accent), #fff);
+  box-shadow: 0 0 12px var(--accent);
+}
+
+/* Stack counts on the hotbar */
+
+.slot .count {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text);
+  text-shadow: 0 1px 3px #000;
+}
+
+.slot.empty .swatch { opacity: 0.28; }
+.slot.empty .count { color: var(--muted); }
+
+/* ----------------------------------------------------------------- toast */
+
+.toast {
+  position: absolute;
+  bottom: 128px;
+  left: 50%;
+  transform: translateX(-50%) translateY(6px);
+  padding: 8px 18px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 2px;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  /*
+   * Wraps, and is bounded.
+   *
+   * This was `white-space: nowrap` on an element centred with
+   * translateX(-50%), so any message longer than the screen ran off BOTH
+   * edges and was unreadable at either end. On a phone that is most of the
+   * useful ones — the waypoint hint, the flight notices, anything naming a
+   * place. Uppercase at 0.14em tracking makes them half again as wide, which
+   * is what pushed them over.
+   */
+  max-width: min(92vw, 560px);
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.toast.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* ----------------------------------------------- inventory and crafting */
+
+.craft {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at center, rgba(5, 10, 18, 0.72), rgba(2, 4, 8, 0.94));
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+  padding: 32px;
+}
+
+.craft.open { opacity: 1; pointer-events: auto; }
+
+.craft-head {
+  position: absolute;
+  top: 42px;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+}
+
+.craft-head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.craft-head span { font-size: 10px; color: var(--muted); letter-spacing: 0.12em; }
+.craft-head b { color: var(--text); }
+
+.craft-cols {
+  display: grid;
+  grid-template-columns: minmax(190px, 240px) minmax(320px, 560px);
+  /* A definite height, not max-height. With max-height the grid row is still
+     sized to its content, so the columns grew past the panel and were clipped
+     with no scrollbar anywhere — the container hid the overflow and the
+     children never had a reason to scroll. minmax(0, 1fr) lets them shrink. */
+  grid-template-rows: minmax(0, 1fr);
+  height: 74vh;
+  gap: 18px;
+  width: 100%;
+  max-width: 830px;
+  overflow: hidden;
+}
+
+.craft-col {
+  /* Scrolls independently; min-height:0 is what allows a grid child to be
+     shorter than its content. */
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(110, 233, 255, 0.35) transparent;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 2px;
+  padding: 14px 16px;
+  overflow-y: auto;
+}
+
+.craft-col::-webkit-scrollbar { width: 8px; }
+.craft-col::-webkit-scrollbar-track { background: transparent; }
+.craft-col::-webkit-scrollbar-thumb {
+  background: rgba(110, 233, 255, 0.28);
+  border-radius: 4px;
+}
+.craft-col::-webkit-scrollbar-thumb:hover { background: rgba(110, 233, 255, 0.5); }
+
+.section {
+  margin: 0 0 10px;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.hint { color: var(--muted); font-size: 11px; margin: 0; line-height: 1.7; }
+
+.stack {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.chip {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.32), rgba(0, 0, 0, 0.28));
+  background-blend-mode: overlay;
+}
+
+.stack-name { flex: 1; font-size: 11px; }
+.stack-count { color: var(--accent); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+.tier {
+  font-size: 9px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 14px 0 6px;
+}
+
+.tier:first-child { margin-top: 0; }
+
+.recipe {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  padding: 9px 11px;
+  margin-bottom: 6px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 2px;
+  color: var(--muted);
+  font: inherit;
+  cursor: not-allowed;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+/* Only affordable recipes light up and accept a click. */
+.recipe.affordable {
+  color: var(--text);
+  border-color: rgba(110, 233, 255, 0.32);
+  background: rgba(110, 233, 255, 0.05);
+  cursor: pointer;
+}
+
+.recipe.affordable:hover {
+  border-color: var(--accent);
+  background: rgba(110, 233, 255, 0.11);
+}
+
+.recipe .body { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.recipe .name { font-size: 12px; }
+.recipe .inputs { font-size: 10px; color: var(--muted); }
+.recipe .note { font-size: 10px; color: rgba(216, 242, 250, 0.32); font-style: italic; }
+
+.recipe .make {
+  font-size: 9px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  padding: 5px 11px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  opacity: 0.35;
+  flex: 0 0 auto;
+}
+
+.recipe.affordable .make { opacity: 1; color: var(--accent); }
+.recipe .chip { width: 20px; height: 20px; }
+
+/* --------------------------------------------------------------- minimap */
+
+.minimap {
+  position: absolute;
+  bottom: 22px;
+  right: 18px;
+  width: 176px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 2px;
+  padding: 8px;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.minimap.hidden {
+  opacity: 0;
+  transform: translateY(8px);
+  pointer-events: none;
+}
+
+.minimap-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 6px;
+  font-size: 9px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.minimap-head b {
+  color: var(--muted);
+  font-weight: 500;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 0 4px;
+  border-radius: 2px;
+}
+
+.minimap-canvas {
+  display: block;
+  width: 176px;
+  height: 176px;
+  /* Nearest-neighbour keeps the sampled grid crisp instead of smeared. */
+  image-rendering: pixelated;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.minimap-label {
+  margin-top: 6px;
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: var(--text);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Cairn's regions only — nothing else in the system has any. */
+.minimap-legend.hidden { display: none; }
+
+.minimap-legend {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px 6px;
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.minimap-legend span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 8.5px;
+  color: var(--muted);
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.minimap-legend i {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 1px;
+}
+
+/*
+ * Keep the hotbar clear of the map on narrow screens.
+ *
+ * Only where there is no way to summon it. On a touch device the MAP button
+ * exists and the map is centred rather than tucked into the corner the hotbar
+ * wants, so the coarse-pointer block below puts it back — see the note there.
+ */
+@media (max-width: 900px) {
+  .minimap { display: none; }
+}
+
+/* Hotbar slots with nothing in them */
+.slot.vacant { border-color: rgba(255, 255, 255, 0.04); }
+.slot.vacant .swatch { background: transparent; border: 1px dashed rgba(255,255,255,.10); }
+
+.hotbar-page {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 9px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.stack.selectable { cursor: pointer; }
+.stack.selectable:hover { background: rgba(110, 233, 255, 0.08); }
+
+.grant {
+  width: 100%;
+  margin-top: 12px;
+  padding: 8px;
+  background: transparent;
+  border: 1px dashed rgba(110, 233, 255, 0.35);
+  color: var(--muted);
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.grant:hover { color: var(--accent); border-color: var(--accent); }
+
+/* Grouped controls panel */
+
+.help .group { margin-top: 9px; }
+.help .group:first-of-type { margin-top: 4px; }
+
+.help h4 {
+  margin: 0 0 3px;
+  font-size: 8.5px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  font-weight: 500;
+  color: rgba(110, 233, 255, 0.55);
+}
+
+.help ul { margin: 0; padding-left: 12px; line-height: 1.75; }
+.help li { font-size: 11px; }
+
+.help-hint {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  padding: 6px 11px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 2px;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  font-size: 9px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--muted);
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.help-hint.visible { opacity: 1; transform: translateY(0); }
+.help-hint b { color: var(--accent); font-weight: 500; }
+
+/* Blade emitter picker */
+
+.blade-picker { margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.07); }
+.blade-picker.hidden { display: none; }
+
+.swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+
+.swatch-btn {
+  height: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 2px;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.swatch-btn:hover { transform: translateY(-2px); }
+.swatch-btn.active { border-color: #fff; transform: translateY(-2px); }
+
+.hint.tiny { font-size: 9.5px; margin: 0 0 8px; line-height: 1.5; }
+
+.swatch-btn { position: relative; height: 26px; }
+
+.swatch-btn.locked { opacity: 0.22; cursor: not-allowed; box-shadow: none !important; }
+.swatch-btn.locked:hover { transform: none; }
+
+.swatch-count {
+  position: absolute;
+  right: 2px;
+  bottom: 0;
+  font-size: 8px;
+  font-weight: 600;
+  color: #fff;
+  text-shadow: 0 1px 2px #000;
+}
+
+/* Stamina meter in the stats panel */
+.stats .energy {
+  display: inline-block;
+  width: 74px;
+  height: 5px;
+  background: rgba(255, 255, 255, 0.12);
+  vertical-align: middle;
+  overflow: hidden;
+}
+
+.stats .energy i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #6ee9ff, #a8ffd0);
+  box-shadow: 0 0 8px var(--accent-dim);
+  transition: width 0.25s ease;
+}
+
+/* ---------------------------------------------------------- sensor tuning */
+
+.sensor-picker { margin-top: 14px; }
+.sensor-picker.hidden { display: none; }
+
+.sig-modes { display: flex; gap: 6px; margin-bottom: 8px; }
+.sig-mode {
+  flex: 1;
+  padding: 5px 0;
+  font: 600 10px/1 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.09em;
+  color: #7f93a6;
+  background: rgba(120, 200, 230, 0.06);
+  border: 1px solid rgba(120, 200, 230, 0.18);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.sig-mode.active {
+  color: #d8f4ff;
+  background: rgba(90, 220, 220, 0.20);
+  border-color: rgba(120, 240, 230, 0.55);
+}
+
+/* Two columns: fifteen signatures in one list would push the crafting
+   recipes off the panel entirely. */
+.sig-list,
+.bio-list,
+/* The hilt row borrows the signature buttons' look: both are a short list of
+   named choices where a coloured dot would say nothing. */
+.hilt-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+}
+.hilt-list { margin-bottom: 8px; }
+/* The turning hilt. Sits above its own list, so picking a name and seeing the
+   shape are the same glance. */
+.hilt-view {
+  display: flex;
+  justify-content: center;
+  margin: 2px 0 6px;
+  border-radius: 6px;
+  background: radial-gradient(ellipse at 50% 55%, rgba(120, 180, 240, 0.10), transparent 70%);
+}
+.hilt-canvas,
+.critter-canvas {
+  /* Full width of the panel, not a fixed 260px box. On a phone the panel is the
+     screen, and a preview that exists to show detail has to be given the room
+     to show it. */
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  display: block;
+}
+.hilt-btn { justify-content: center; }
+/* One list at a time — whichever the current mode actually steps through.
+   Both at once is two rows of highlighted buttons with no way to tell which
+   of them the Z key is talking to. */
+/* The creature roster is always up: it is a bestiary as well as a tuning, and
+   the viewer under it is the reason to open this panel at all. The ore list is
+   still mode-bound, since outside a prospecting mode it does nothing. */
+.sig-list { display: none; }
+.sensor-picker.ore .sig-list { display: grid; }
+/* The animal viewer belongs to the bio tuning and to nothing else, so it goes
+   wherever that list goes. */
+.critter-view {
+  display: flex;
+  justify-content: center;
+  margin: 2px 0 6px;
+  border-radius: 6px;
+  background: radial-gradient(ellipse at 50% 58%, rgba(120, 220, 170, 0.10), transparent 70%);
+}
+/* The bio tuning reads warm rather than cyan, so a glance at the panel says
+   which sensor you are looking at before any label is read. */
+.bio-btn.active {
+  background: rgba(120, 230, 130, 0.16);
+  border-color: rgba(150, 245, 160, 0.5);
+}
+.sig-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  font: 500 10px/1.2 var(--mono, ui-monospace, monospace);
+  text-align: left;
+  color: #8fa3b4;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  overflow: hidden;
+}
+.sig-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sig-btn:hover { background: rgba(255, 255, 255, 0.07); color: #cfe0ee; }
+.sig-btn i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 6px currentColor;
+}
+.sig-btn.active {
+  color: #e6f6ff;
+  background: rgba(90, 220, 220, 0.16);
+  border-color: rgba(120, 240, 230, 0.5);
+}
+
+/*
+ * A signature the world underfoot has nothing to answer with.
+ *
+ * Gone rather than dimmed. A dimmed control is a promise that it works
+ * somewhere else in the same place, and this one does not — there simply are
+ * no emitter crystals on the crystal world. The row shortens when you land,
+ * which is the panel describing where you are.
+ */
+.sig-btn.absent { display: none; }
+
+/* -------------------------------------------------------------- waypoints */
+
+.pin-panel { margin-top: 14px; }
+.pin-panel.hidden { display: none; }
+
+.pins { display: flex; flex-direction: column; gap: 2px; max-height: 168px; overflow-y: auto; }
+.pins .empty { opacity: 0.5; margin: 4px 0 0; }
+
+.pin {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 6px;
+  font: 500 10px/1.2 var(--mono, ui-monospace, monospace);
+  color: #8fa3b4;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.pin:hover { background: rgba(255, 255, 255, 0.07); color: #cfe0ee; }
+.pin.active {
+  color: #e6f6ff;
+  background: rgba(255, 200, 90, 0.14);
+  border-color: rgba(255, 205, 110, 0.45);
+}
+.pin i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  box-shadow: 0 0 6px currentColor;
+}
+/* The name takes the slack so coordinates stay pinned to the right. */
+.pin-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pin-at { flex: none; opacity: 0.55; font-size: 9px; }
+.pin-del {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  line-height: 1;
+  color: #7d8fa0;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.pin-del:hover { color: #ffd0d0; background: rgba(255, 90, 90, 0.22); }
+
+/* Naming dialog. Sits above everything, including the crafting panel. */
+.name-dialog {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(4, 8, 14, 0.55);
+  backdrop-filter: blur(2px);
+  z-index: 40;
+  /*
+   * Without this the buttons are decorative.
+   *
+   * `#ui` is `pointer-events: none` so clicks fall through to the canvas and
+   * take pointer lock, and every panel inside it has to opt back in. This one
+   * never did — so DROP PIN and CANCEL drew perfectly, highlighted on hover,
+   * and received nothing. It went unnoticed for as long as it did because the
+   * dialog also answers Enter and Escape, which is how anybody on a keyboard
+   * uses it; on a phone there are no keys, and the only two controls in the
+   * dialog were both dead. Reported as "I can put text into the field but
+   * cannot click the buttons", which is exactly what a pointer-events hole
+   * looks like from outside.
+   */
+  pointer-events: auto;
+}
+.name-dialog.hidden { display: none; }
+.name-inner {
+  /* Was `min-width: 320px`, which with its padding overflowed a 360px phone. */
+  width: min(92vw, 360px);
+  box-sizing: border-box;
+  padding: 20px 22px;
+  text-align: center;
+  background: rgba(12, 20, 30, 0.97);
+  border: 1px solid rgba(120, 200, 230, 0.35);
+  border-radius: 10px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
+}
+.name-inner h3 {
+  margin: 0 0 12px;
+  font: 600 12px/1 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: #9fd8e8;
+}
+.name-inner input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 11px;
+  /* 16px, or iOS zooms the whole page when the field takes focus. */
+  font: 500 16px/1.2 var(--mono, ui-monospace, monospace);
+  color: #eaf6ff;
+  background: rgba(0, 0, 0, 0.42);
+  border: 1px solid rgba(120, 200, 230, 0.4);
+  border-radius: 5px;
+  outline: none;
+}
+.name-inner input:focus { border-color: rgba(150, 240, 255, 0.85); }
+.name-inner .hint { margin: 10px 0 0; }
+
+/* The two controls that make this usable without a keyboard. */
+.name-acts {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.name-acts button {
+  flex: 1;
+  /* 44px is the smallest thing a thumb hits reliably. */
+  min-height: 46px;
+  border-radius: 6px;
+  font: 600 12px/1 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.12em;
+  cursor: pointer;
+}
+
+.name-acts .name-cancel {
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(150, 170, 190, 0.35);
+  color: #b9c6d4;
+}
+
+.name-acts .name-ok {
+  background: rgba(60, 140, 175, 0.45);
+  border: 1px solid rgba(150, 240, 255, 0.6);
+  color: #eaf6ff;
+}
+
+/* Health reuses the energy meter's geometry and only changes hue, so the two
+   read as the same kind of gauge at a glance. */
+.stats .energy.health i { background: linear-gradient(90deg, #ff5f6d, #ff9068); }
+
+/* ------------------------------------------------------------ touch controls
+
+   Only ever visible on a device that has no pointer to lock. The whole surface
+   is `touch-action: none`, because every gesture here means something to the
+   game and none of it should scroll, zoom or pull-to-refresh the page. */
+
+.touch {
+  position: fixed;
+  inset: 0;
+  /*
+   * Below the HUD, deliberately.
+   *
+   * This layer spans the screen so a look-drag can start anywhere, which also
+   * means it would swallow every tap meant for the hotbar or a panel. Sitting
+   * under them lets those take their own taps, and the drag surface still
+   * catches everything that misses.
+   */
+  z-index: 5;
+  /*
+   * The HUD root is `pointer-events: none` so clicks fall through to the
+   * canvas and take pointer lock. That is right for a mouse and fatal for a
+   * finger: without this the controls draw perfectly and receive nothing.
+   * There is no lock to take on touch, so this layer wants the events.
+   */
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.touch.hidden { display: none; }
+
+/* The stick sits above the hotbar and inside the safe area, so a home
+   indicator or a rounded corner never swallows a thumb. */
+.touch-stick {
+  position: absolute;
+  left: calc(22px + env(safe-area-inset-left, 0px));
+  bottom: calc(104px + env(safe-area-inset-bottom, 0px));
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(110, 233, 255, 0.10), rgba(6, 12, 20, 0.30));
+  border: 1px solid rgba(120, 210, 240, 0.30);
+  backdrop-filter: blur(2px);
+}
+.touch-thumb {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 58px;
+  height: 58px;
+  margin: -29px 0 0 -29px;
+  border-radius: 50%;
+  background: rgba(140, 230, 255, 0.34);
+  border: 1px solid rgba(170, 240, 255, 0.65);
+  box-shadow: 0 0 18px rgba(110, 233, 255, 0.35);
+  /* No transition: the thumb must track the finger exactly, and easing here
+     reads as lag rather than polish. */
+}
+
+.touch-actions {
+  position: absolute;
+  right: calc(18px + env(safe-area-inset-right, 0px));
+  bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 10px;
+}
+/*
+ * The side column, bounded at both ends.
+ *
+ * Anchored only at the top, it grew downward until its last button sat on top
+ * of PLACE — six controls is simply taller than the gap left for them. Giving
+ * it a bottom that clears the action cluster means the column is laid out
+ * inside the room it actually has, rather than wherever its contents reach.
+ *
+ * 268px is the cluster's own top edge: it sits 100px up, and is two 74px rows
+ * with a 10px gap between them.
+ */
+.touch-side {
+  position: absolute;
+  right: calc(18px + env(safe-area-inset-right, 0px));
+  top: calc(40px + env(safe-area-inset-top, 0px));
+  bottom: calc(268px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.touch-btn {
+  width: 74px;
+  height: 74px;
+  padding: 0;
+  border-radius: 50%;
+  font: 700 10px/1 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.08em;
+  color: #cfeaf7;
+  background: rgba(10, 20, 30, 0.42);
+  border: 1px solid rgba(120, 210, 240, 0.34);
+  backdrop-filter: blur(3px);
+  touch-action: none;
+}
+.touch-btn.down {
+  color: #eafaff;
+  background: rgba(90, 220, 240, 0.30);
+  border-color: rgba(160, 245, 255, 0.8);
+}
+.touch-btn.mine { background: rgba(90, 30, 40, 0.42); border-color: rgba(255, 140, 150, 0.40); }
+.touch-btn.mine.down { background: rgba(220, 70, 90, 0.42); }
+/* MINE while it is offering to work a mechanism: reads as an action, not a dig. */
+.touch-btn.mine.act { background: rgba(20, 70, 120, 0.50); border-color: rgba(120, 200, 255, 0.65); }
+.touch-btn.mine.act.down { background: rgba(60, 150, 240, 0.55); }
+/* PLACE while it is standing in for the drake's trigger. Lit rather than
+   tinted: it is the only control on the screen that is a weapon, and it should
+   not be possible to mistake it for the one next to it. */
+.touch-btn.place.act {
+  background: rgba(10, 60, 120, 0.55);
+  border-color: rgba(120, 220, 255, 0.85);
+  color: #eafaff;
+  box-shadow: 0 0 16px rgba(80, 190, 255, 0.45);
+}
+.touch-btn.place.act.down {
+  background: rgba(80, 200, 255, 0.55);
+  box-shadow: 0 0 26px rgba(120, 220, 255, 0.75);
+}
+.touch-btn.small { width: 56px; height: 56px; font-size: 9px; }
+
+/* Phones are short. The controls panel and the readout would cover the play
+   area outright, so both start out of the way — the readout and the map are
+   brought back by their own buttons, which is what makes hiding them safe. */
+@media (pointer: coarse) {
+  .panel.help { display: none; }
+  /* Slots have to take their own taps; there is no number row to fall back on. */
+  .hotbar { pointer-events: auto; }
+}
+
+.panel.stats.stowed { display: none; }
+
+/*
+ * Interactive HUD, above the touch drag surface.
+ *
+ * z-index only — every one of these is already absolutely positioned, and
+ * restating `position` here would override the centring they rely on.
+ */
+.hotbar { z-index: 10; }
+.hotbar .slot { touch-action: manipulation; }
+.craft { z-index: 30; }
+.overlay { z-index: 35; }
+.toast { z-index: 36; }
+
+/*
+ * Clear of the thumb controls.
+ *
+ * At its desktop height the toast lands squarely on the JUMP and MINE buttons,
+ * and now that it wraps instead of running off the screen it is taller and
+ * covers more of them. Lifted above the action cluster, and above the home bar.
+ */
+@media (pointer: coarse) {
+  .toast {
+    bottom: calc(210px + env(safe-area-inset-bottom, 0px));
+    max-width: min(94vw, 460px);
+  }
+}
+
+/* ------------------------------------------------------- the way out of a panel
+
+   Always present, on every device. On touch it is the only way back: the panel
+   hides the on-screen controls while it is open, including the button that
+   opened it. */
+
+.craft-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 17px;
+  line-height: 1;
+  color: var(--text);
+  background: rgba(10, 18, 28, 0.7);
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  cursor: pointer;
+  z-index: 2;
+}
+.craft-close:hover { background: rgba(110, 233, 255, 0.16); }
+
+/* -------------------------------------------------------------- small screens
+
+   The crafting panel is authored as two side-by-side columns needing about
+   530px before padding. A phone has around 400, so the second column was
+   simply clipped away — recipes existed but could not be read or reached.
+   Stacking them and letting the whole thing scroll is the fix; the columns
+   then size to their content and the outer box does the scrolling. */
+
+@media (max-width: 760px), (pointer: coarse) {
+  /*
+   * The voice switch and the close button, sized for a thumb.
+   *
+   * 44px is the smallest thing a finger hits reliably, and both of these are
+   * controls somebody reaches for while something is already going wrong.
+   */
+  .android-voice { min-height: 44px; padding: 0 14px; font-size: 10px; }
+  .android-close { width: 44px; height: 44px; font-size: 16px; }
+
+  .craft { padding: 10px; }
+
+  .craft-head {
+    position: static;
+    transform: none;
+    margin: 0 0 10px;
+    padding-top: 4px;
+  }
+  /* The keyboard hint is noise on a device with no keyboard. */
+  .craft-head span { display: none; }
+
+  .craft-cols {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto;
+    height: auto;
+    max-height: calc(100dvh - 132px);
+    overflow-y: auto;
+    /* Say so explicitly: the surrounding game deliberately suppresses touch
+       gestures, and this is the one place a drag must still mean "scroll". */
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
+    gap: 10px;
+  }
+
+  /* The outer box scrolls now, so the columns grow to their content instead
+     of each hiding its own overflow. */
+  .craft-col {
+    overflow-y: visible;
+    max-height: none;
+  }
+
+  .craft-panel-inner, .craft { align-content: start; }
+}
+
+/* ---------------------------------------------------------------- the map
+
+   Bottom-right on a desktop is a quiet corner. On a phone it is exactly where
+   the action buttons live, so the map opened underneath them and looked as
+   though nothing had happened. Centred, it is unmissable — and since it never
+   takes pointer events, the controls beneath stay usable. */
+
+@media (pointer: coarse) {
+  .minimap {
+    /*
+     * Put it back.
+     *
+     * A phone is narrower than 900px, so the rule that keeps the map out of
+     * the hotbar's corner on a cramped desktop window was hiding it outright
+     * here — the MAP button opened a map that `display: none` meant was never
+     * drawn at all. That rule predates the button; centred and summonable, the
+     * collision it guards against cannot happen.
+     */
+    display: block;
+    top: 50%;
+    left: 50%;
+    right: auto;
+    bottom: auto;
+    transform: translate(-50%, -50%);
+    width: min(84vw, 340px);
+    z-index: 25;
+    /*
+     * And it takes its own taps.
+     *
+     * Transparent to input, it covered the controls beneath — the MAP button
+     * that opened it included — while letting presses fall straight through,
+     * so aiming at a covered button pressed that button instead of closing the
+     * map. Claiming the events makes it a modal: tap it, it goes away, and
+     * nothing behind it is disturbed.
+     */
+    pointer-events: auto;
+    touch-action: none;
+  }
+  /* Hidden, it must stop taking taps, or it would swallow presses aimed at the
+     controls it is no longer covering. */
+  .minimap.hidden { pointer-events: none; }
+  .minimap.hidden { transform: translate(-50%, calc(-50% + 8px)); }
+  .minimap-canvas { width: 100%; height: auto; aspect-ratio: 1 / 1; }
+}
+
+/* --------------------------------------------------- ground vs flight controls
+
+   Only one pair is ever mounted. On foot there is nothing to descend to; in
+   flight a jump button means nothing. Swapping them with the FLY toggle keeps
+   four controls from sitting there with two of them always dead. */
+
+.touch-btn.ascend,
+.touch-btn.descend { display: none; }
+
+.touch-actions.flying .touch-btn.jump { display: none; }
+.touch-actions.flying .touch-btn.ascend,
+.touch-actions.flying .touch-btn.descend { display: block; }
+
+/* READ appears only with a device that has something to read on it. */
+.touch-btn.inspect { display: none; }
+.touch-side.can-inspect .touch-btn.inspect { display: block; }
+.touch-btn.on {
+  color: #eafaff;
+  background: rgba(90, 220, 240, 0.28);
+  border-color: rgba(160, 245, 255, 0.75);
+}
+
+/* ------------------------------------------------------------- the dressing room */
+
+/* The twelve ignition sounds, as a numbered grid. There is nothing to call
+   them, so a number is both honest and what you can say back when you want a
+   different one. Wraps rather than scrolls — twelve is few enough to see. */
+.ignite-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.ignite-btn {
+  /* A 44px target: this is tapped with a thumb, like everything else here. */
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.ignite-btn.on {
+  background: rgba(120, 200, 255, 0.18);
+  border-color: rgba(120, 200, 255, 0.55);
+  color: #dff1ff;
+}
+
+/* Sound. The mute button and the slider sit on one line, and the line wraps
+   rather than squeezing — this is read on a phone first, and a range input
+   compressed to forty pixels is a control nobody can set. */
+.sound-picker { margin-top: 14px; }
+.sound-blurb {
+  margin: 2px 0 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.sound-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.sound-mute {
+  /* A 44px target, because this is pressed with a thumb. */
+  min-width: 56px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: rgba(120, 200, 255, 0.14);
+  color: #dff1ff;
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+.sound-mute.off {
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+}
+.sound-level {
+  flex: 1 1 140px;
+  min-width: 120px;
+  /* Tall enough to grab. The default track is about four pixels. */
+  height: 44px;
+  accent-color: #7ad1ff;
+  cursor: pointer;
+}
+.sound-level:disabled { opacity: 0.4; }
+.sound-read {
+  min-width: 2.4em;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: right;
+}
+
+.avatar-picker { margin-top: 14px; }
+.avatar-stage {
+  display: grid;
+  place-items: center;
+  padding: 6px 0 2px;
+}
+/* The preview is a real render of the real body, so it is sized in CSS and
+   left to the renderer's own pixel ratio. */
+.avatar-canvas {
+  width: 190px;
+  height: 248px;
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  background:
+    radial-gradient(ellipse at 50% 30%, rgba(110, 233, 255, 0.10), rgba(6, 12, 20, 0.55));
+}
+.avatar-blurb {
+  margin: 6px 0 10px;
+  font-size: 10px;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--muted);
+  min-height: 26px;
+}
+
+.avatar-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  margin-bottom: 12px;
+}
+.avatar-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  font: 500 10px/1.2 var(--mono, ui-monospace, monospace);
+  text-align: left;
+  color: #8fa3b4;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  overflow: hidden;
+}
+.avatar-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.avatar-btn:hover { background: rgba(255, 255, 255, 0.07); color: #cfe0ee; }
+.avatar-btn i {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  box-shadow: 0 0 6px currentColor;
+}
+.avatar-btn.active {
+  color: #e6f6ff;
+  background: rgba(90, 220, 220, 0.16);
+  border-color: rgba(120, 240, 230, 0.5);
+}
+
+.avatar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.avatar-label {
+  flex: none;
+  width: 42px;
+  font: 500 9px/1 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.avatar-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.avatar-swatch {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.avatar-swatch.active {
+  border-color: #eafaff;
+  box-shadow: 0 0 0 2px rgba(110, 233, 255, 0.5);
+}
+
+.avatar-reset {
+  width: 100%;
+  margin-top: 8px;
+  padding: 6px 0;
+  font: 600 9px/1 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: transparent;
+  border: 1px dashed var(--edge);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.avatar-reset:hover { color: var(--text); border-style: solid; }
+.avatar-reset.hidden { display: none; }
+
+/* Fingers need bigger targets than a mouse does. */
+@media (pointer: coarse) {
+  .avatar-swatch { width: 22px; height: 22px; }
+  .avatar-canvas { width: 168px; height: 220px; }
+}
+
+/* What the slot currently is — the figure's own shade is rarely a palette
+   entry, so the palette alone cannot show the answer. */
+.avatar-current {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+@media (pointer: coarse) { .avatar-current { width: 22px; height: 22px; } }
+
+/* The tricorder's own controls, mounted only while it is raised. The rest of
+   the column is behind the device at that point, and none of it is what the
+   moment is about. */
+.touch-btn.scan-mode,
+.touch-btn.scan-sig { display: none; }
+.touch-side.reading .touch-btn:not(.inspect):not(.scan-mode):not(.scan-sig):not(.glass-in):not(.glass-out):not(.glass-amp) { display: none; }
+/* Hidden unless the glass is the thing that is up. See the .optic rules. */
+.touch-btn.glass-in,
+.touch-btn.glass-out,
+.touch-btn.glass-amp { display: none; }
+.touch-side.reading .touch-btn.scan-mode,
+.touch-side.reading .touch-btn.scan-sig { display: block; }
+
+/* A button that does nothing in the current mode says so by looking spent,
+   rather than by reporting a change nothing acted on. */
+.touch-btn.inert {
+  opacity: 0.35;
+  border-style: dashed;
+}
+
+/* Short viewports: shrink the column rather than let it reach the controls
+   below it. The bound is on height, because that is what actually runs out. */
+@media (max-height: 680px) {
+  .touch-btn.small { width: 46px; height: 46px; font-size: 8px; }
+  .touch-side { gap: 5px; }
+}
+
+/* The map's own way out. `M` on a keyboard; a tap anywhere on it otherwise. */
+.minimap-head .close { display: none; }
+
+@media (pointer: coarse) {
+  .minimap-head .key { display: none; }
+  .minimap-head .close { display: inline-flex; font-size: 12px; }
+
+}
+
+/* ------------------------------------------------------------- hotbar paging */
+
+.hotbar-page {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 10;
+}
+.page-step {
+  display: none;
+  width: 34px;
+  height: 26px;
+  padding: 0;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--muted);
+  background: rgba(8, 14, 22, 0.62);
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.page-step:hover { color: var(--text); }
+/* Only when there is more than one page to step between. */
+.hotbar-page.paged .page-step { display: inline-flex; align-items: center; justify-content: center; }
+
+@media (pointer: coarse) {
+  .page-step { width: 46px; height: 34px; font-size: 18px; }
+  .hotbar-page { gap: 14px; }
+}
+
+/* ------------------------------------------------------------------ ARC
+
+   A conversation panel: transcript above, controls below. Bottom-left so it
+   sits clear of the right-hand touch controls and above the hotbar, and it
+   keeps pointer lock — the lock stops the mouse, not the keyboard. */
+
+.android {
+  position: absolute;
+  left: 18px;
+  bottom: 96px;
+  z-index: 32;
+  display: flex;
+  flex-direction: column;
+  width: min(380px, calc(100vw - 36px));
+  max-height: 46vh;
+  padding: 10px 12px 12px;
+  background: rgba(6, 12, 20, 0.86);
+  border: 1px solid rgba(110, 233, 255, 0.32);
+  border-radius: 6px;
+  backdrop-filter: blur(10px);
+  pointer-events: auto;
+}
+.android.hidden { display: none; }
+
+/*
+ * The speak panel sits where the ARC panel does and is deliberately smaller.
+ * There is nothing to command here — a name, the last few lines, and a field.
+ */
+.speak-panel { max-height: 38vh; }
+.speak-panel .android-log { min-height: 40px; }
+
+/*
+ * The touch rail goes away while ARC is open.
+ *
+ * The panel is `min(380px, 100vw - 36px)` wide, which on a phone is almost the
+ * whole screen — so its top-right corner, where the voice switch and the close
+ * button live, sits directly underneath the column of round buttons up the
+ * right edge. One of those buttons is TALK, which is how the panel was opened.
+ *
+ * Two controls stacked at the same coordinates is a coin toss over which one a
+ * thumb gets, and the reported symptom is exactly what losing that toss looks
+ * like: the panel opens and shuts again immediately. It got worse rather than
+ * better as the transcript filled, because a taller panel reaches further up
+ * the rail — which is why the first conversation worked and later ones did not.
+ *
+ * The court sheet already does this for the same reason. Nothing on that rail
+ * is any use while you are typing to ARC: you are not going to fly, open the
+ * bag or cycle a tool mid-sentence.
+ */
+body.arc-open .touch-side { display: none; }
+
+.android-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.android-name {
+  font: 700 11px/1 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.22em;
+  color: var(--accent);
+}
+.android-state {
+  flex: 1;
+  font: 500 9px/1 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+/*
+ * The voice switch.
+ *
+ * Beside the close button because it is the other thing you reach for when the
+ * conversation is not going the way you want, and labelled with the mode it is
+ * *in* rather than the one it would put you in — VOICE means ARC is listening,
+ * TEXT means it is not. A control that names its own action reads as a promise
+ * about the future; one that names the state answers "what is happening?",
+ * which is the question somebody has when the microphone will not stop.
+ *
+ * Sized for a thumb. This is the control a player reaches for when the voice is
+ * misbehaving, which is exactly the wrong moment to make them aim.
+ */
+.android-voice {
+  min-height: 30px;
+  padding: 0 10px;
+  font: 700 9px/1 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.14em;
+  color: var(--accent);
+  background: rgba(110, 233, 255, 0.10);
+  border: 1px solid rgba(120, 210, 240, 0.45);
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.android-voice.off {
+  color: var(--muted);
+  background: transparent;
+  border-color: var(--edge);
+}
+.android-voice:hover { color: var(--text); }
+
+.android-close {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.android-close:hover { color: var(--text); }
+
+.android-log {
+  flex: 1;
+  min-height: 60px;
+  overflow-y: auto;
+  margin-bottom: 8px;
+  padding-right: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+  touch-action: pan-y;
+}
+.android-line { margin-bottom: 6px; }
+.android-line.you { color: var(--muted); }
+.android-line.you::before { content: '› '; opacity: 0.6; }
+.android-line.arc { color: var(--text); }
+.android-line.note { color: #ffb4a2; font-size: 11px; font-style: italic; }
+
+.android-modes { display: flex; gap: 6px; margin-bottom: 8px; }
+.android-mode {
+  flex: 1;
+  padding: 6px 0;
+  font: 600 9px/1 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.android-mode.active {
+  color: #e6f6ff;
+  background: rgba(90, 220, 220, 0.18);
+  border-color: rgba(120, 240, 230, 0.5);
+}
+
+.android-ask { display: flex; gap: 6px; }
+.android-ask input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  font: 500 12px/1 var(--mono, ui-monospace, monospace);
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  outline: none;
+}
+.android-ask input:focus { border-color: rgba(150, 240, 255, 0.8); }
+.android-ask button {
+  padding: 0 12px;
+  font: 600 10px/1 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.1em;
+  color: var(--accent);
+  background: rgba(90, 220, 240, 0.12);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+/* On a phone it takes the width and sits above the controls. */
+@media (pointer: coarse) {
+  .android {
+    left: 10px;
+    right: 10px;
+    bottom: 92px;
+    width: auto;
+    max-height: 40vh;
+  }
+  .android-ask input { font-size: 16px; }  /* 16px or iOS zooms the page */
+}
+
+/* TALK appears only once ARC is standing somewhere. */
+.touch-btn.talk { display: none; }
+.touch-btn.speak { display: none; }
+.touch-side.near-folk .touch-btn.speak { display: block; }
+.touch-side.reading .touch-btn.speak { display: none; }
+.touch-side.can-talk .touch-btn.talk { display: block; }
+.touch-side.reading .touch-btn.talk { display: none; }
+
+/* The microphone, and the forget control. */
+
+.android-forget {
+  padding: 6px 10px;
+  font: 600 9px/1 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.android-forget:hover { color: #ffb4a2; border-color: rgba(255, 180, 162, 0.5); }
+
+.android-mic {
+  flex: 0 0 auto;
+  width: 38px;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+.android-mic:hover { color: var(--text); }
+.android-mic.hidden { display: none; }
+
+/* Live: red, and ringed by however loud the room actually is. The ring is not
+   decoration — it is the only way to tell "ARC has nothing to say" apart from
+   "your microphone is not picking you up". */
+.android-mic.live {
+  --level: 0;
+  color: #fff;
+  background: #d9443c;
+  border-color: #ff8b82;
+  box-shadow: 0 0 0 calc(var(--level) * 7px) rgba(217, 68, 60, 0.35);
+  animation: mic-live 1.1s ease-in-out infinite;
+}
+@keyframes mic-live {
+  0%, 100% { outline: 1px solid rgba(255, 139, 130, 0.9); outline-offset: 1px; }
+  50%      { outline: 1px solid rgba(255, 139, 130, 0.25); outline-offset: 3px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .android-mic.live { animation: none; }
+}
+
+@media (pointer: coarse) {
+  /* A thumb target, and the primary way in on a phone. */
+  .android-mic { width: 48px; height: 44px; font-size: 16px; }
+}
+
+/* Five modes wrap onto two rows on a narrow panel rather than squeezing to
+   four characters each. */
+.android-modes { flex-wrap: wrap; }
+.android-mode { flex: 1 1 26%; min-width: 54px; }
+.android-forget { flex: 1; }
+
+
+/* ------------------------------------------------------------------ objective
+
+   The card that says what the world is currently asking for. Under the
+   crosshair rather than in a corner: it is the one thing on screen a new player
+   must not have to look for, and everything else up there is either theirs
+   (the hotbar) or transient (the toast).                                     */
+/* Along the top, not under the crosshair.
+
+   It sat mid-screen on the reasoning that a new player must not have to look
+   for it — which was right about the priority and wrong about the place. Mid
+   screen on a phone is where the MINE and PLACE buttons are, where the
+   tricorder is held, and where you are *looking* while you do the thing it is
+   asking for; the card covered its own instruction being carried out. The top
+   strip is the only part of this screen that nothing else claims. */
+.objective {
+  position: absolute;
+  left: 50%;
+  top: 52px;
+  transform: translateX(-50%);
+  /* Kept clear of the right-hand button column, which starts around 84px in. */
+  width: min(340px, calc(100vw - 190px));
+  padding: 7px 12px 9px;
+  border: 1px solid rgba(120, 200, 255, 0.28);
+  border-radius: 8px;
+  background: rgba(6, 12, 20, 0.62);
+  backdrop-filter: blur(3px);
+  text-align: center;
+  pointer-events: none;
+  transition: opacity 0.35s ease, border-color 0.35s ease;
+}
+.objective.hidden { opacity: 0; }
+.obj-step {
+  font: 600 9px/1.4 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.16em;
+  color: #5f7c93;
+  text-transform: uppercase;
+}
+.obj-task {
+  font: 600 14px/1.35 var(--mono, ui-monospace, monospace);
+  color: #dceaf6;
+  margin-top: 2px;
+}
+.obj-why {
+  font: 400 10px/1.4 var(--mono, ui-monospace, monospace);
+  color: #7f97ab;
+  margin-top: 3px;
+}
+/* A step that has just passed goes green and says so, for a few seconds, before
+   the next one takes its place. Finishing something should be visible. */
+.objective.met { border-color: rgba(126, 240, 138, 0.5); }
+.objective.met .obj-task { color: #a8f0b4; }
+
+.obj-bar {
+  height: 3px;
+  margin: 7px 2px 0;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.obj-bar.hidden { visibility: hidden; }
+.obj-bar > i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #3fa9d8, #7ee0ff);
+  transition: width 0.4s ease;
+}
+
+
+/* ---------------------------------------------------------------------- trade
+
+   The counter. Centre-left so it clears the touch button column, and narrow
+   enough that the world behind it is still readable — you are stood in front of
+   somebody, and a panel that fills the screen loses that.                    */
+/* There is no generic `.hidden` in this project — every panel declares its own,
+   and this one did not, so the counter sat in the middle of the screen from the
+   moment the page loaded. Worth stating rather than assuming: a class named
+   `hidden` that hides nothing is the most confident-looking bug there is. */
+.panel.trade.hidden { display: none; }
+.panel.trade {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(420px, calc(100vw - 180px));
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 12px 14px 10px;
+  border: 1px solid rgba(120, 200, 255, 0.3);
+  border-radius: 10px;
+  background: rgba(6, 12, 20, 0.9);
+  backdrop-filter: blur(4px);
+}
+.trade-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.trade-who { font: 600 13px/1.3 var(--mono, ui-monospace, monospace); color: #dceaf6; }
+.trade-purse { font: 500 10px/1.3 var(--mono, ui-monospace, monospace); color: #d8b45e; }
+.trade-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.trade-side h4 {
+  margin: 0 0 4px;
+  font: 600 9px/1.4 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #5f7c93;
+}
+.trade-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+  padding: 5px 6px;
+  margin-bottom: 3px;
+  font: 500 10px/1.2 var(--mono, ui-monospace, monospace);
+  color: #b8ccdc;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  text-align: left;
+}
+.trade-row:hover { background: rgba(255, 255, 255, 0.09); color: #eaf4ff; }
+.trade-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trade-have { color: #62798c; }
+.trade-price { color: #e8c46a; font-weight: 600; }
+/* Shown, not disabled: you can see what you are short of. */
+.trade-row.locked { opacity: 0.42; }
+.trade-note { margin: 8px 0 0; text-align: center; }
+
+
+/* ------------------------------------------------------------------ worldmap
+
+   The survey. Larger than the minimap and centred, because it is opened to be
+   read rather than glanced at — and it is the one panel that is *about* the
+   whole world rather than about where you are standing.                      */
+.worldmap {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(560px, calc(100vw - 40px));
+  padding: 10px 12px 12px;
+  border: 1px solid rgba(120, 200, 255, 0.3);
+  border-radius: 10px;
+  background: rgba(6, 12, 20, 0.93);
+  backdrop-filter: blur(4px);
+}
+.worldmap.hidden { display: none; }
+.worldmap-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font: 600 11px/1.3 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #7fa8c4;
+}
+.worldmap-head span { flex: 1; }
+.worldmap-head .key,
+.worldmap-head .close {
+  padding: 1px 5px;
+  border: 1px solid rgba(140, 190, 220, 0.4);
+  border-radius: 3px;
+  font-size: 10px;
+  color: #a8c8dc;
+}
+.worldmap-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+  /* Crisp: the fog is drawn, and browser smoothing on top of it turns the
+     boundary between walked and unwalked into a gradient that says nothing. */
+  image-rendering: pixelated;
+}
+.worldmap-label {
+  margin-top: 7px;
+  font: 500 10px/1.4 var(--mono, ui-monospace, monospace);
+  color: #7f97ab;
+  text-align: center;
+}
+.worldmap-zoom {
+  position: absolute;
+  right: 18px;
+  bottom: 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.worldmap-zoom button {
+  width: 28px;
+  height: 28px;
+  font: 600 15px/1 var(--mono, ui-monospace, monospace);
+  color: #cfe4f2;
+  background: rgba(10, 20, 32, 0.85);
+  border: 1px solid rgba(140, 190, 220, 0.35);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.worldmap-zoom button:hover { background: rgba(30, 56, 80, 0.9); }
+
+/* ---------------------------------------------------------------- the stage
+ *
+ * The film layer. Everything here sits above the canvas and below nothing,
+ * because a fade that the interface floats on top of has not faded anything.
+ */
+.stage { position: fixed; inset: 0; pointer-events: none; z-index: 60; }
+.stage-veil {
+  position: absolute; inset: 0; opacity: 0;
+  transition: opacity 60ms linear;
+}
+.stage-black { background: #000; }
+.stage-white { background: #fff; }
+.stage-bar { position: absolute; left: 0; right: 0; height: 0; background: #000; }
+.stage-bar-top { top: 0; }
+.stage-bar-bottom { bottom: 0; }
+
+/*
+ * The words.
+ *
+ * Sized in vw so a verse reads the same on a phone held sideways as on a
+ * desktop, and given a shadow rather than a plate: a caption box over a
+ * landscape is a subtitle, and this is meant to be a title card.
+ */
+.stage-caption {
+  position: absolute; left: 6%; right: 6%; bottom: 18%;
+  text-align: center; color: #f4f1e8;
+  font-size: clamp(18px, 3.4vw, 40px); line-height: 1.35;
+  font-weight: 500; letter-spacing: 0.01em;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.9), 0 0 3px rgba(0, 0, 0, 0.8);
+  opacity: 0; transition: opacity 420ms ease;
+}
+.stage-credit {
+  position: absolute; left: 6%; right: 6%; bottom: 13%;
+  text-align: center; color: rgba(244, 241, 232, 0.62);
+  font-size: clamp(11px, 1.5vw, 16px); letter-spacing: 0.16em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
+  opacity: 0; transition: opacity 420ms ease;
+}
+.stage-caption.shown, .stage-credit.shown { opacity: 1; }
+
+.stage-transport {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  bottom: 8px; display: flex; gap: 6px; align-items: center;
+  padding: 6px 8px; border-radius: 10px;
+  background: rgba(10, 14, 20, 0.86);
+  border: 1px solid rgba(150, 190, 230, 0.25);
+  pointer-events: auto; max-width: 92vw;
+}
+.stage-transport button {
+  min-width: 34px; height: 30px; border-radius: 7px;
+  background: rgba(40, 52, 68, 0.9); color: #dbe7f5;
+  border: 1px solid rgba(150, 190, 230, 0.25);
+  font-size: 13px; cursor: pointer;
+}
+.stage-transport button.wide { min-width: 54px; letter-spacing: 0.08em; }
+.stage-transport input[type=range] { width: min(46vw, 320px); }
+.stage-clock {
+  color: #9fb4cc; font: 12px ui-monospace, monospace; min-width: 38px;
+  text-align: center;
+}
+/*
+ * A running take hides the game's own interface.
+ *
+ * `#ui` is the root everything is under — the stats, the crosshair, the target
+ * label, the hotbar and the touch controls all live inside it. The first
+ * version of this guessed at `.hud` and `.touch-controls`, which match nothing,
+ * so a take played with every button still on screen.
+ *
+ * Only while *playing*. Held-but-paused is the authoring state: you need the
+ * controls to fly to where the next shot goes.
+ */
+body.taking #ui { opacity: 0; pointer-events: none; }
+.stage-open {
+  position: absolute; top: 10px; left: 10px;
+  width: 34px; height: 34px; border-radius: 8px;
+  background: rgba(10, 14, 20, 0.7); border: 1px solid rgba(150, 190, 230, 0.22);
+  font-size: 16px; line-height: 1; cursor: pointer; pointer-events: auto;
+  opacity: 0.55;
+}
+.stage-open:hover { opacity: 1; }
+body.directing .stage-open { opacity: 1; background: rgba(70, 128, 180, 0.85); }
+/* Gone entirely while a take is running: the screen belongs to the picture. */
+body.taking .stage-open { opacity: 0; pointer-events: none; }
+
+/*
+ * The transport and the keyframes exist only in director mode, and the
+ * keyframes go away while a take is actually running.
+ *
+ * Two different questions — "am I making a film" and "am I watching one" — and
+ * conflating them is what put an editing panel over the middle of a playback.
+ */
+.stage-transport { display: none; }
+body.directing .stage-transport { display: flex; }
+body.directing.taking .stage-transport { opacity: 0.25; }
+body.directing.taking .stage-transport:hover { opacity: 1; }
+/* A scene asking for the interface back mid-take — a documentary shot. */
+body.taking.hud-shown #ui { opacity: 1; pointer-events: auto; }
+.stage-pick {
+  max-width: 120px; height: 30px; border-radius: 7px;
+  background: rgba(40, 52, 68, 0.9); color: #dbe7f5;
+  border: 1px solid rgba(150, 190, 230, 0.25); font-size: 12px;
+}
+.stage-transport input[type=range] { width: min(30vw, 220px); }
+
+/* ------------------------------------------------------------ the keyframes
+ *
+ * A sheet above the transport. Everything commits as you touch it — there is
+ * no apply button, because you set a fade by looking at it.
+ */
+.keys {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  bottom: 52px; width: min(94vw, 640px);
+  background: rgba(10, 14, 20, 0.93);
+  border: 1px solid rgba(150, 190, 230, 0.25); border-radius: 10px;
+  padding: 8px; pointer-events: auto;
+  flex-direction: column; gap: 6px;
+  max-height: 46vh; overflow-y: auto;
+}
+.keys-head { display: flex; gap: 6px; }
+.keys-add { flex: 1; }
+.keys-len { width: 62px; }
+.keys select, .keys input[type=text], .keys input[type=number], .keys button {
+  background: rgba(40, 52, 68, 0.9); color: #dbe7f5;
+  border: 1px solid rgba(150, 190, 230, 0.25);
+  border-radius: 6px; height: 28px; font-size: 12px; padding: 0 6px;
+}
+.keys-channels, .keys-keys { display: flex; flex-wrap: wrap; gap: 4px; }
+.keys-channels button { cursor: pointer; }
+.keys-channels button.on {
+  background: rgba(70, 128, 180, 0.9); border-color: rgba(180, 220, 255, 0.6);
+}
+.keys-chip { cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+.keys-kill { opacity: 0.55; }
+.keys-kill:hover { opacity: 1; color: #ff9a9a; }
+.keys-row { display: flex; align-items: center; gap: 6px; }
+.keys-row input[type=range] { flex: 1; min-width: 90px; }
+.keys-row input[type=text] { flex: 1; }
+.keys-at { color: #9fb4cc; font: 12px ui-monospace, monospace; min-width: 42px; }
+.keys-val { color: #dbe7f5; font: 12px ui-monospace, monospace; min-width: 40px; }
+.keys-ease { width: 74px; }
+.keys button.wide { flex: 1; }
+
+/* --------------------------------------------------------- what is on screen
+ *
+ * Last in the file on purpose, and the reason is a bug that shipped: these
+ * rules were written above the blocks that lay the panels out, and a later
+ * `display: flex` in one of those quietly won on source order — so the keyframe
+ * panel was on screen from the moment the page loaded, before director mode had
+ * ever been entered, and stayed there after leaving it.
+ *
+ * Two rules about *whether* something is shown, kept apart from every rule
+ * about how it looks, and placed where nothing can outrank them by accident.
+ */
+.keys { display: none; }
+body.directing:not(.taking) .keys:not(.hidden) { display: flex; }
+
+/* ------------------------------------------------------------- the roster
+ *
+ * Shown while the casting stone is in hand. A list of names with the verse
+ * under each, because half these people are known by one line and the line is
+ * what tells you which brother this is.
+ */
+/*
+ * On the left, and clear of everything.
+ *
+ * It was on the right, directly over the game's own control column — BAG,
+ * TOOL, FLY and the rest sat behind it, which made choosing a character mean
+ * losing the ability to do anything else. The left side holds only the movement
+ * stick, low down, so the panel starts below the clapper and stops well above
+ * the thumb.
+ */
+.roster {
+  position: fixed; left: 10px; top: 54px; width: min(54vw, 232px);
+  /*
+   * Taller than it was, because the panel has to hold a list of eighty-six
+   * names *and* a preview of whoever is picked. At 56vh the list fell off the
+   * bottom on a phone and there was no visible way to choose anybody.
+   */
+  max-height: 78vh; overflow-y: auto; z-index: 55;
+  background: rgba(10, 14, 20, 0.93);
+  border: 1px solid rgba(150, 190, 230, 0.25); border-radius: 10px;
+  padding: 8px; display: flex; flex-direction: column; gap: 5px;
+}
+.roster.hidden { display: none; }
+.roster-head { display: flex; gap: 5px; flex-shrink: 0; }
+.roster input, .roster select, .roster button {
+  background: rgba(40, 52, 68, 0.9); color: #dbe7f5;
+  border: 1px solid rgba(150, 190, 230, 0.25);
+  border-radius: 6px; font-size: 12px; padding: 3px 6px;
+}
+.roster-head input { flex: 1; min-width: 0; }
+.roster-head select { width: 78px; }
+.roster-era {
+  color: #7f93ab; font-size: 10px; letter-spacing: 0.14em;
+  text-transform: uppercase; margin-top: 4px;
+}
+.roster-row {
+  display: flex; flex-direction: column; align-items: flex-start;
+  text-align: left; cursor: pointer; line-height: 1.25;
+}
+.roster-row b { font-weight: 600; }
+.roster-row i { color: #8ea4bd; font-style: normal; font-size: 10px; }
+.roster-row.on {
+  background: rgba(70, 128, 180, 0.9); border-color: rgba(180, 220, 255, 0.6);
+}
+/*
+ * The world clock, above the list.
+ *
+ * Wraps, because it is seven controls on a phone-width panel and a row that
+ * refuses to wrap pushes the last of them off the edge where nobody finds it.
+ */
+.roster-clock {
+  display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
+  flex-shrink: 0; padding-bottom: 5px;
+  border-bottom: 1px solid rgba(150, 190, 230, 0.2);
+}
+.roster-year {
+  flex: 1 1 100%; min-width: 0;
+  color: #cfe0f2; font-size: 11px; font-weight: 600; letter-spacing: 0.04em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.roster-step { padding: 2px 5px; font-size: 11px; }
+.roster-clock select { flex: 1; min-width: 70px; width: auto; }
+.roster-living {
+  display: inline-flex; align-items: center; gap: 4px;
+  color: #8ea4bd; font-size: 10px; white-space: nowrap; cursor: pointer;
+}
+.roster-living input { width: auto; padding: 0; }
+/* Alive somewhere else in time. Dimmed, never hidden unless asked. */
+.roster-row.gone { opacity: 0.42; }
+.roster-row.gone.on { opacity: 0.75; }
+
+/*
+ * The names are the part that scrolls, and everything else stays put.
+ *
+ * Until now the whole panel scrolled, which was fine when the top of it was a
+ * search box you used once. It stops being fine the moment there is a clock up
+ * there: scrolling to Zebulun would carry the year off the top of the screen,
+ * and the year is the thing the list is being read *against*.
+ *
+ * `min-height: 0` is load-bearing. A flex child's default minimum is its
+ * content, so without it the list refuses to shrink, the panel grows to the
+ * height of eighty-five names, and the max-height above simply scrolls the lot
+ * — which is the exact behaviour this rule exists to replace.
+ */
+.roster-list {
+  /*
+   * A floor under it, so the list is always a usable size no matter what else
+   * is in the panel. `min-height: 0` — the usual flexbox incantation for a
+   * scrollable child — let it collapse to nothing, which is precisely what it
+   * did once the preview above it grew.
+   */
+  flex: 1 1 auto; min-height: 34vh; max-height: 42vh; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 2px;
+}
+
+/*
+ * The preview, inside the roster only.
+ *
+ * The dressing room shows the same canvas at 190×248, which is right when it
+ * is the only thing on screen and far too big when it is sharing a panel with
+ * the cast list on a handset.
+ */
+.roster .avatar-canvas { width: 128px; height: 166px; }
+
+@media (max-height: 700px) {
+  .roster { max-height: 82vh; }
+  .roster-list { min-height: 30vh; max-height: 36vh; }
+  .roster .avatar-canvas { width: 104px; height: 136px; }
+}
+
+/* Designating a place. Two controls, side by side, pinned under the clock. */
+.roster-land { display: flex; gap: 4px; flex-shrink: 0; }
+.roster-land select { flex: 1; min-width: 0; width: auto; }
+.roster-found { white-space: nowrap; }
+
+/*
+ * Talking to somebody in the world.
+ *
+ * Bottom centre, above the thumb but clear of the hotbar, and narrow enough on
+ * a phone that it does not cover what you are looking at — the person you are
+ * speaking to is the picture, and a panel over their face is a panel in the way.
+ */
+.speech {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: 132px; width: min(88vw, 420px); z-index: 56;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  pointer-events: none;
+}
+.speech.hidden { display: none; }
+.speech > * { pointer-events: auto; }
+.speech-hail {
+  background: rgba(20, 30, 44, 0.92); color: #dbe7f5;
+  border: 1px solid rgba(150, 190, 230, 0.35); border-radius: 999px;
+  font-size: 12px; padding: 6px 14px; cursor: pointer;
+}
+.speech.talking .speech-hail { display: none; }
+.speech-box {
+  display: none; width: 100%;
+  background: rgba(10, 14, 20, 0.94); color: #dbe7f5;
+  border: 1px solid rgba(150, 190, 230, 0.28); border-radius: 10px;
+  padding: 8px; flex-direction: column; gap: 6px;
+}
+.speech.talking .speech-box { display: flex; }
+.speech-head { display: flex; justify-content: space-between; align-items: center; }
+.speech-head b { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
+.speech-leave {
+  background: none; border: 0; color: #8ea4bd; font-size: 16px;
+  line-height: 1; cursor: pointer; padding: 0 4px;
+}
+.speech-said {
+  font-size: 13px; line-height: 1.45; min-height: 2.9em;
+  color: #eaf2ff; font-style: italic;
+}
+.speech-said:empty::before { content: 'They are waiting.'; color: #64748b; font-style: normal; }
+.speech-row { display: flex; gap: 5px; }
+.speech-row input {
+  flex: 1; min-width: 0;
+  background: rgba(40, 52, 68, 0.9); color: #dbe7f5;
+  border: 1px solid rgba(150, 190, 230, 0.25);
+  border-radius: 6px; font-size: 12px; padding: 5px 7px;
+}
+.speech-mic { flex: 0 0 auto; }
+.speech-mic.on {
+  background: rgba(180, 60, 60, 0.9); border-color: rgba(255, 170, 170, 0.6);
+  color: #fff;
+}
+.speech-row button {
+  background: rgba(40, 52, 68, 0.9); color: #dbe7f5;
+  border: 1px solid rgba(150, 190, 230, 0.25);
+  border-radius: 6px; font-size: 12px; padding: 5px 10px; cursor: pointer;
+}
+.speech-row button:disabled { opacity: 0.4; }
+
+/* Taking somebody up. One button, and it says which way round you are. */
+.roster-wear { flex-shrink: 0; text-align: center; font-size: 11px; }
+.roster-wear.on {
+  background: rgba(70, 128, 180, 0.9); border-color: rgba(180, 220, 255, 0.6);
+  color: #eaf2ff; font-weight: 600;
+}
+
+/* What the account is waiting on. Pinned, like the clock it belongs beside. */
+.roster-account {
+  flex-shrink: 0; display: flex; flex-direction: column; gap: 1px;
+  padding-bottom: 4px; border-bottom: 1px solid rgba(150, 190, 230, 0.2);
+}
+.roster-next { color: #cfe0f2; font-size: 11px; font-weight: 600; line-height: 1.3; }
+.roster-task { color: #8ea4bd; font-size: 10px; line-height: 1.35; }
+
+.roster-standing { display: flex; flex-wrap: wrap; gap: 4px; flex-shrink: 0; }
+.roster-chip { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
+.roster-chip span { opacity: 0.55; }
+.roster-book {
+  color: #cfe0f2; font-size: 11px; font-weight: 600;
+  letter-spacing: 0.1em; text-transform: uppercase;
+  border-bottom: 1px solid rgba(150, 190, 230, 0.2);
+  padding-bottom: 3px; margin-top: 8px;
+}
+
+/*
+ * The figure on its little stage, above the list.
+ *
+ * `flex-shrink: 0` is the whole of why this is visible. The roster is a column
+ * flex container with a capped height, and a flex item's default is to *shrink*
+ * when the content overflows — so with eighty names below it the preview was
+ * squeezed to about forty pixels and then clipped by its own `overflow: hidden`.
+ * The canvas was there, sized, rendering, and showing a sliver of a shin.
+ */
+.roster-preview {
+  position: relative; align-self: center; flex-shrink: 0;
+  border-radius: 8px; overflow: hidden;
+  background: linear-gradient(180deg, rgba(40, 56, 76, 0.55), rgba(12, 16, 24, 0.75));
+  border: 1px solid rgba(150, 190, 230, 0.18);
+}
+.roster-preview canvas { display: block; }
+.roster-title {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  text-align: center; padding: 3px 4px;
+  font-size: 11px; color: #eaf2ff; font-weight: 600;
+  background: linear-gradient(180deg, rgba(8, 12, 18, 0), rgba(8, 12, 18, 0.85));
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+}
+
+/* The roster's figure is smaller than the dressing room's, and says so here. */
+.roster-preview .avatar-canvas {
+  width: 150px; height: 190px; border: 0; border-radius: 0; background: none;
+}
+
+/* ----------------------------------------------- overheard speech
+
+   A scene between two people who are not you. Deliberately unlike the toast
+   above: that one replaces itself and clears after two seconds, which would
+   wipe each verse of Genesis 3 with the next and lose the long ones entirely.
+
+   Set as a subtitle — low, wide, and wrapped — because these lines are read
+   rather than glanced at, and because the middle of the screen is where the
+   thing being talked about is standing.
+
+   The height is clamped and scrolls internally, which the first version did
+   not do and needed to: a phone held in landscape has about 350px of viewport,
+   the longest verse here wraps to six lines, and a box sitting 168px up from
+   the bottom then runs clean off the top of the screen. Vertical space is the
+   scarce thing on the device this is actually played on, so every rule below
+   is about not running out of it. */
+.overheard {
+  position: absolute;
+  bottom: 150px;
+  left: 50%;
+  width: min(680px, 88vw);
+  max-height: min(38vh, 250px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transform: translateX(-50%) translateY(8px);
+  padding: 12px 20px 10px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-left: 2px solid rgba(190, 232, 255, 0.55);
+  border-radius: 2px;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease, transform 0.35s ease;
+  text-align: left;
+}
+
+.overheard.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+.overheard-who {
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  opacity: 0.75;
+  margin-bottom: 4px;
+}
+
+.overheard-who.hidden { display: none; }
+
+/* The verse itself. Larger and looser than anything else in the HUD, and not
+   uppercased — this is scripture, and the rest of the interface is labels. */
+.overheard-line {
+  font-size: 15px;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+}
+
+.overheard-cite {
+  margin-top: 6px;
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  opacity: 0.55;
+}
+
+/* A phone in landscape, which is how this game is actually played. Keyed on
+   height rather than width, because that is the axis that runs out: the same
+   handset in portrait has room to spare and needs none of this. Sits just
+   above the hotbar at 34px and gives back the space the padding was using. */
+@media (max-height: 620px) {
+  .overheard {
+    bottom: 92px;
+    width: min(680px, 94vw);
+    max-height: 46vh;
+    padding: 8px 12px 7px;
+  }
+  .overheard-line { font-size: 12px; line-height: 1.4; }
+  .overheard-who { font-size: 9px; margin-bottom: 2px; }
+  .overheard-cite { margin-top: 4px; font-size: 9px; }
+}
+
+@media (max-width: 720px) {
+  .overheard-line { font-size: 13px; line-height: 1.45; }
+}
+
+/* ------------------------------------------------------------ the farglass */
+/*
+ * The view through a long optic.
+ *
+ * DOM rather than drawn in the scene, for the reasons `.stage` sets out about
+ * its own black and its captions: the page already has a compositor that is
+ * very good at circles, masks and type, sitting above the canvas doing nothing.
+ */
+.farglass {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  --fg-r: 36vmin;
+  --fg-ink: #9fe8ff;
+}
+
+.farglass.fg-night { --fg-ink: #7bffa8; }
+
+/*
+ * The field itself: one circle, sized to the radius everything else uses.
+ *
+ * Every mark, number and reticle inside it is positioned as a percentage of
+ * *this*, so the whole instrument scales together when the magnification
+ * changes the radius.
+ */
+.farglass .fg-lens {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--fg-r) * 2);
+  height: calc(var(--fg-r) * 2);
+  transform: translate(-50%, -50%);
+  color: var(--fg-ink);
+  font: 600 13px/1.1 ui-monospace, "SF Mono", Menlo, monospace;
+  letter-spacing: 0.08em;
+  text-shadow: 0 0 6px currentColor;
+  transition: width 140ms linear, height 140ms linear;
+}
+
+/*
+ * The barrel: a hard ring, not a fade.
+ *
+ * A gradient edge reads as a vignette — a thing done to the picture. A machined
+ * ring with a shadow inside it reads as the end of a tube you are looking down,
+ * which is the difference between a filter and an instrument. The inset shadow
+ * is the barrel wall catching light; the outer glow is the coating.
+ */
+.farglass .fg-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  opacity: 0.85;
+  box-shadow:
+    inset 0 0 26px 10px rgba(0, 0, 0, 0.55),
+    inset 0 0 3px 1px rgba(255, 255, 255, 0.20),
+    0 0 14px 2px rgba(0, 0, 0, 0.45);
+}
+
+/* The crosshair: open at the centre, so it never hides what it is ranging. */
+.farglass .fg-cross { position: absolute; inset: 0; }
+.farglass .fg-cross i { position: absolute; background: currentColor; opacity: 0.85; }
+.farglass .fg-h { left: 50%; top: 50%; width: 26%; height: 1px; transform: translate(-50%, -50%); }
+.farglass .fg-v { left: 50%; top: 50%; width: 1px; height: 26%; transform: translate(-50%, -50%); }
+/* Broken in the middle: a small hole, which is where the thing you want is. */
+.farglass .fg-dot {
+  left: 50%; top: 50%; width: 3px; height: 3px;
+  transform: translate(-50%, -50%);
+  background: none;
+  box-shadow: 0 0 0 1px currentColor;
+  opacity: 0.9;
+}
+
+/*
+ * A mil scale down the left of the field.
+ *
+ * Not decoration and not a real reticle either — a bare circle gives the eye
+ * nothing to judge the magnification against, so zooming reads as the world
+ * getting bigger rather than the glass getting longer. Marks that stay put
+ * while the view changes behind them are what make the change legible.
+ */
+.farglass .fg-ticks { position: absolute; inset: 0; }
+.farglass .fg-ticks i {
+  position: absolute;
+  left: 9%;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.5;
+  transform: translateY(-50%);
+}
+
+/*
+ * The numbers, low in the field.
+ *
+ * Below the centre so they are never over the thing being ranged, and inside
+ * the circle so they are part of the instrument rather than part of the game.
+ */
+.farglass .fg-readout {
+  position: absolute;
+  left: 50%;
+  top: 70%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 22px;
+  align-items: baseline;
+  white-space: nowrap;
+}
+.farglass .fg-range { font-size: 17px; }
+.farglass .fg-zoom { opacity: 0.8; }
+
+.farglass .fg-mode {
+  position: absolute;
+  left: 50%;
+  top: 26%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  opacity: 0.9;
+}
+
+/* While the glass is up, the game's own interface stands aside. */
+body.farglass-up .hotbar,
+body.farglass-up .crosshair { opacity: 0; pointer-events: none; }
+
+/*
+ * The touch controls come up over the glass.
+ *
+ * Raised on `.touch` itself and not on the column inside it, which was the
+ * whole of a bug: `.touch` carries a z-index of its own, so it opens a
+ * stacking context, and a child raised to 45 inside a parent at 5 is still
+ * painted at 5. The entire column — READ included — disappeared behind the
+ * dimming, which on a phone meant a glass that could not be zoomed, switched
+ * or put down again.
+ */
+body.farglass-up .touch { z-index: 45; }
+
+/*
+ * The ship's two controls.
+ *
+ * BOARD only within reach of the seat, WARP only while the stick is live —
+ * and while flying the column shows nothing else, because none of it applies
+ * to somebody strapped into a cockpit and there is no room for it beside the
+ * readout.
+ */
+.touch-btn.fly-warp { display: none; }
+.touch-side.piloting .touch-btn.fly-warp { display: block; }
+.touch-side.piloting .touch-btn:not(.fly-warp) { display: none; }
+
+/* Lit once there is somewhere to go. Dark, it is a reminder, not an offer. */
+.touch-btn.fly-warp {
+  min-width: 132px;
+  letter-spacing: 0.04em;
+  opacity: 0.55;
+}
+.touch-btn.fly-warp.on {
+  opacity: 1;
+  color: #eafaff;
+  background: rgba(90, 220, 240, 0.28);
+  border-color: rgba(160, 245, 255, 0.75);
+}
+
+/* Raised, the glass offers its two controls in place of the tricorder's. */
+.touch-side.reading.optic .touch-btn.scan-mode,
+.touch-side.reading.optic .touch-btn.scan-sig { display: none; }
+.touch-side.reading.optic .touch-btn.glass-in,
+.touch-side.reading.optic .touch-btn.glass-out,
+.touch-side.reading.optic .touch-btn.glass-amp { display: block; }
+
+/* ------------------------------------------------------------ the voyage */
+/*
+ * Placed against the *touch* layout, not the desktop one: the left third is
+ * the stick, the right third is the button column, the bottom is the hotbar,
+ * and the exact centre is where you are aiming. A band across the top is what
+ * is left, and it is also where you are least likely to be pointing the ship.
+ */
+.flightview {
+  position: fixed;
+  inset: 0;
+  z-index: 43;
+  pointer-events: none;
+  color: #9fe8ff;
+  text-shadow: 0 0 8px rgba(90, 220, 240, 0.5);
+  font: 600 13px/1.2 ui-monospace, "SF Mono", Menlo, monospace;
+  letter-spacing: 0.16em;
+}
+
+/* The canopy fills the screen; the readout is a panel inside it. */
+.flightview .fv-canopy { position: absolute; inset: 0; width: 100%; height: 100%; }
+.flightview .fv-hull { opacity: 0.97; }
+.flightview .fv-strut {
+  fill: none;
+  stroke: #10141a;
+  stroke-width: 1.7;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.95;
+}
+.flightview .fv-dash { fill: #0c0f14; opacity: 0.96; }
+
+/*
+ * The readout, inside the glass.
+ *
+ * Moved down from the very top once the canopy existed: the top of the frame is
+ * hull now, and text printed on it reads as a sticker rather than as an
+ * instrument. It sits just inside the arch.
+ */
+.flightview .fv-readout {
+  position: absolute;
+  left: 50%;
+  top: calc(15% + env(safe-area-inset-top, 0px));
+  transform: translateX(-50%);
+  text-align: center;
+  width: min(70vw, 340px);
+}
+
+.flightview.fv-ready { color: #b9ffcf; text-shadow: 0 0 10px rgba(120, 255, 180, 0.55); }
+
+.flightview .fv-phase { font-size: 12px; opacity: 0.85; }
+
+/*
+ * The destination, deliberately the largest thing on screen after the world.
+ *
+ * On a phone this is read at arm's length with a thumb over part of the
+ * display, and it is the one piece of information the whole loop turns on.
+ */
+.flightview .fv-body {
+  font-size: 25px;
+  letter-spacing: 0.10em;
+  margin-top: 4px;
+  text-transform: uppercase;
+}
+
+.flightview .fv-bar {
+  margin: 9px auto 0;
+  width: 100%;
+  height: 2px;
+  background: rgba(160, 220, 255, 0.22);
+  overflow: hidden;
+}
+.flightview .fv-bar i {
+  display: block;
+  height: 100%;
+  background: currentColor;
+  transition: width 120ms linear;
+}
+
+/*
+ * Strapped in, the world's own controls have nothing to offer.
+ *
+ * The stick and the mine/place pair go with the hotbar: there is no walking
+ * from a pilot's seat and nothing within reach to dig. What is left is turning
+ * the ship, which is a drag on the surface and needs no button, and the one
+ * control the moment is actually about.
+ *
+ * Everything in the column is hidden rather than only the ones that would
+ * misbehave, because a launch is seven seconds of watching and a button that
+ * does nothing is an invitation to find out what it does.
+ */
+body.flying .hotbar,
+body.flying .hotbar-page,
+body.flying .help,
+body.flying .help-hint,
+body.flying .crosshair,
+body.flying .touch-stick,
+body.flying .touch-actions { opacity: 0; pointer-events: none; }
+body.flying .touch-side .touch-btn:not(.fly-warp) { display: none; }
+/* And the column comes up over anything the voyage draws. */
+body.flying .touch { z-index: 46; }
+
+@media (max-width: 520px) {
+  .flightview { top: calc(64px + env(safe-area-inset-top, 0px)); }
+  .flightview .fv-body { font-size: 21px; }
+}
+
+/* ----------------------------------------------------------- the warp menu */
+/*
+ * Choosing a destination.
+ *
+ * Full-screen and modal, which for once is right: it is the only decision in
+ * the loop, you have stopped to make it, and there is nothing else on screen
+ * worth reaching for while it is up.
+ */
+.warpmenu {
+  position: fixed;
+  inset: 0;
+  z-index: 52;
+  background: rgba(4, 6, 10, 0.72);
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  font: 600 13px/1.2 ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+.warpmenu .wm-panel {
+  width: min(92vw, 420px);
+  max-height: 78vh;
+  overflow-y: auto;
+  border: 1px solid rgba(150, 220, 255, 0.35);
+  background: rgba(8, 14, 22, 0.96);
+  box-shadow: 0 0 40px rgba(0, 0, 0, 0.7);
+  padding: 14px;
+}
+
+.warpmenu .wm-head {
+  color: #9fe8ff;
+  letter-spacing: 0.14em;
+  font-size: 11px;
+  opacity: 0.85;
+  margin-bottom: 10px;
+  text-align: center;
+}
+
+/*
+ * Rows sized for a thumb, not a cursor.
+ *
+ * 52px is about the smallest a touch target can be and still be hit reliably
+ * while holding a phone one-handed, and this list is read at arm's length in
+ * the one moment the player has actually stopped to think.
+ */
+.warpmenu .wm-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 12px;
+  margin-bottom: 6px;
+  background: rgba(90, 220, 240, 0.08);
+  border: 1px solid rgba(150, 220, 255, 0.22);
+  color: #dff4ff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.warpmenu .wm-row:active { background: rgba(90, 220, 240, 0.28); }
+
+.warpmenu .wm-name { font-size: 18px; letter-spacing: 0.06em; }
+.warpmenu .wm-kind { font-size: 10px; opacity: 0.55; letter-spacing: 0.14em; }
+.warpmenu .wm-far { font-size: 12px; opacity: 0.75; min-width: 54px; text-align: right; }
+
+.warpmenu .wm-close {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  margin-top: 8px;
+  background: none;
+  border: 1px solid rgba(150, 220, 255, 0.22);
+  color: rgba(200, 232, 255, 0.7);
+  font: inherit;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+}
+
+/* The canopy and the readout stand down while the list is up. */
+body.warping .flightview { opacity: 0.25; }
+
+/* ----------------------------------------------------------- the tesla coil */
+.tesla {
+  position: fixed;
+  inset: 0;
+  z-index: 52;
+  background: rgba(4, 6, 10, 0.72);
+  display: grid;
+  place-items: center;
+  font: 600 13px/1.2 ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+.tesla .tesla-panel {
+  width: min(94vw, 460px);
+  max-height: 82vh;
+  overflow-y: auto;
+  border: 1px solid rgba(186, 150, 255, 0.35);
+  background: rgba(12, 8, 22, 0.97);
+  box-shadow: 0 0 44px rgba(0, 0, 0, 0.7);
+  padding: 16px;
+}
+
+.tesla .tesla-head {
+  color: #c9a8ff;
+  letter-spacing: 0.18em;
+  font-size: 11px;
+  text-align: center;
+  margin-bottom: 14px;
+}
+
+.tesla .tesla-row { margin-bottom: 14px; }
+.tesla .tesla-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  color: rgba(220, 208, 255, 0.6);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  margin-bottom: 6px;
+}
+.tesla .tesla-label b { color: #e8dcff; font-size: 15px; letter-spacing: 0.04em; }
+
+/*
+ * The steps, sized for a thumb.
+ *
+ * Discrete rather than a slider: these are settings you want to *return* to,
+ * and a continuous control cannot promise you the same 130 kHz twice. The row
+ * stretches to fill, so eight steps and four steps both reach the edges and
+ * the panel does not look half-built at the shorter one.
+ */
+.tesla .tesla-steps { display: flex; gap: 4px; }
+.tesla .tesla-steps button {
+  flex: 1;
+  min-height: 38px;
+  border: 1px solid rgba(186, 150, 255, 0.22);
+  background: rgba(150, 110, 255, 0.10);
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+  color: rgba(220, 208, 255, 0.7);
+  letter-spacing: 0.08em;
+}
+.tesla .tesla-steps button.on {
+  background: rgba(170, 130, 255, 0.42);
+  border-color: rgba(220, 190, 255, 0.8);
+  color: #fff;
+  box-shadow: 0 0 12px rgba(160, 110, 255, 0.5);
+}
+.tesla .tesla-words button { min-height: 42px; }
+
+/* What the settings amount to, in the terms the machine is actually set in. */
+.tesla .tesla-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: baseline;
+  border-top: 1px solid rgba(186, 150, 255, 0.18);
+  padding-top: 10px;
+  margin-top: 4px;
+  color: #c9a8ff;
+  font-size: 12px;
+}
+.tesla .tesla-summary em {
+  flex-basis: 100%;
+  font-style: normal;
+  font-size: 10px;
+  opacity: 0.62;
+  letter-spacing: 0.06em;
+}
+
+.tesla .tesla-feet { display: flex; gap: 8px; margin-top: 14px; }
+.tesla .tesla-feet button {
+  flex: 1;
+  min-height: 46px;
+  background: none;
+  border: 1px solid rgba(186, 150, 255, 0.25);
+  color: rgba(220, 208, 255, 0.75);
+  font: inherit;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+}
+.tesla .tesla-remove { color: rgba(255, 150, 160, 0.75); border-color: rgba(255, 130, 140, 0.3); }
+.tesla .tesla-feet button:active { background: rgba(170, 130, 255, 0.2); }
+
+/* The tune button, only while standing by a machine that has settings. */
+.touch-btn.tune { display: none; }
+.touch-side.can-tune .touch-btn.tune { display: block; }
+
+/* Shut down, the panel says so without going grey and unreadable. */
+.tesla.tesla-off .tesla-head::after { content: ' · OFF'; opacity: 0.75; }
+.tesla.tesla-off .tesla-summary { color: rgba(255, 150, 160, 0.8); }
+
+/* ---------------------------------------------------------------- the Court */
+
+/*
+ * The government, on a phone.
+ *
+ * Built to the same rules as the warp menu and the tesla panel: a full-screen
+ * backdrop, one sheet, nothing floating. Three things differ because this one
+ * holds text rather than controls —
+ *
+ *   • the sheet is a flex column with one scrolling child, so the header and
+ *     the tabs stay put while a long opinion moves under them. A sheet that
+ *     scrolls as a whole loses its own close button.
+ *   • every tap target is at least 44px on its short side.
+ *   • the safe-area insets are honoured top and bottom, because the close
+ *     button lands under a notch otherwise and the file button lands under the
+ *     home bar.
+ */
+
+.court {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: none;
+  background: rgba(6, 8, 14, 0.82);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+
+/*
+ * The drag surface and its buttons are class `touch`, not `touch-controls`.
+ * At z-index 5 they already sit under this sheet, so hiding them is belt and
+ * braces — but the backdrop is translucent, and a joystick showing faintly
+ * through a court docket reads as a bug either way.
+ */
+body.court-open .touch { display: none; }
+
+.court-sheet {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 0 auto;
+  max-width: 640px;
+  background: #0e1119;
+  border-left: 1px solid #2b3244;
+  border-right: 1px solid #2b3244;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  color: #d7dce8;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.court-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #2b3244;
+  flex: 0 0 auto;
+}
+
+.court-title {
+  font-size: 13px;
+  letter-spacing: 0.18em;
+  color: #c07cff;
+}
+
+.court-close {
+  min-height: 44px;
+  min-width: 76px;
+  padding: 0 14px;
+  background: #1a2030;
+  border: 1px solid #2b3244;
+  border-radius: 8px;
+  color: #d7dce8;
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+}
+
+.court-tabs {
+  display: flex;
+  /*
+   * Wrapped, not scrolled — and it has to be said explicitly now.
+   *
+   * The row was five tabs and fitted a phone, so nothing needed to be decided.
+   * A sixth pushed it over and the last one hung off the edge half-drawn: the
+   * flex line simply overflowed, because `flex: 1` will shrink a child but not
+   * past its own content. A tab you have to swipe to find is a tab nobody knows
+   * exists, so it goes onto a second line rather than out of the panel.
+   */
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid #2b3244;
+  flex: 0 0 auto;
+}
+
+.court-tab {
+  /*
+   * Grow to share a line, but never demand more room than there is. Without a
+   * basis the longest label sets the width of every tab and six of them cannot
+   * fit however much they are told to shrink.
+   */
+  flex: 1 1 28%;
+  min-height: 44px;
+  background: #141a27;
+  border: 1px solid #2b3244;
+  border-radius: 8px;
+  color: #8b94a8;
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+}
+
+.court-tab.on {
+  background: #241d38;
+  border-color: #7a4fd0;
+  color: #e6ddff;
+}
+
+/* The one scrolling child. */
+.court-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 14px 16px 28px;
+}
+
+.court-empty {
+  padding: 32px 8px;
+  text-align: center;
+  color: #8b94a8;
+}
+
+.court-empty p { margin: 0 0 10px; }
+
+.court-fine {
+  font-size: 13px;
+  color: #7b8399;
+  margin: 8px 0 0;
+}
+
+.court-fine.court-error { color: #ff8a8a; }
+
+/* ------------------------------------------------------------- the causes */
+
+.court-case {
+  border: 1px solid #2b3244;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  background: #131826;
+}
+
+.court-case.decided { border-color: #3c3556; }
+
+.court-case-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.court-state {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #1d2434;
+  color: #97a1b8;
+}
+
+.court-state.done { background: #241d38; color: #c9b6ff; }
+.court-state.late { background: #3a1d1d; color: #ff9d9d; }
+
+.court-parties { font-size: 13px; color: #aab3c6; }
+.court-summary { margin-bottom: 6px; }
+.court-place { font-size: 12px; color: #7b8399; }
+
+.court-ruling { display: none; margin-top: 10px; }
+.court-case.unfolded .court-ruling { display: block; }
+.court-case.unfolded .court-more { display: none; }
+
+.court-holding {
+  border-left: 2px solid #7a4fd0;
+  padding-left: 10px;
+  margin-bottom: 10px;
+  color: #e6ddff;
+}
+
+.court-opinion { white-space: pre-wrap; color: #c2c9d8; }
+
+.court-cites {
+  margin-top: 10px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: #8b7ab8;
+}
+
+.court-more {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #7b8399;
+}
+
+/* --------------------------------------------------------------- the form */
+
+.court-field { margin-bottom: 20px; }
+
+.court-label {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: #8b94a8;
+  margin-bottom: 8px;
+}
+
+.court-text {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 112px;
+  padding: 10px 12px;
+  background: #0a0d14;
+  border: 1px solid #2b3244;
+  border-radius: 8px;
+  color: #d7dce8;
+  font: inherit;
+  /* 16px stops iOS zooming the page when the field takes focus. */
+  font-size: 16px;
+  resize: vertical;
+}
+
+.court-text:focus { outline: 2px solid #7a4fd0; outline-offset: 1px; }
+
+.court-count {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #7b8399;
+  text-align: right;
+}
+
+.court-count.short { color: #d2a05e; }
+
+.court-whos { display: flex; flex-direction: column; gap: 8px; }
+
+.court-who {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 56px;
+  padding: 10px 14px;
+  background: #141a27;
+  border: 1px solid #2b3244;
+  border-radius: 8px;
+  color: #d7dce8;
+  font: inherit;
+  text-align: left;
+}
+
+.court-who.on { background: #241d38; border-color: #7a4fd0; }
+.court-who-name { font-size: 15px; }
+.court-who-sub { font-size: 12px; color: #7b8399; }
+/*
+ * What the Register said about the last claim, under the button that asked.
+ * Refusals are the ones worth reading, so they are the ones given a colour.
+ */
+.claim-said { margin-top: 8px; line-height: 1.45; }
+.claim-refused { color: #e0a3a3; }
+/*
+ * Marks a respondent who is an inhabitant rather than an account.
+ *
+ * Worth saying on the button: the two are different kinds of person under the
+ * Inhabitance Act, and somebody choosing whom to name should not have to
+ * recognise Halden from Caleb by memory.
+ */
+.court-who-tag {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8fa2c4;
+  border: 1px solid rgba(143, 162, 196, 0.35);
+  border-radius: 999px;
+  padding: 1px 6px;
+  margin-left: 6px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.court-spot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 14px;
+  background: #0a0d14;
+  border: 1px solid #2b3244;
+  border-radius: 8px;
+}
+
+.court-spot b { color: #c9b6ff; }
+
+.court-file {
+  width: 100%;
+  min-height: 52px;
+  background: #5a34b0;
+  border: 1px solid #7a4fd0;
+  border-radius: 10px;
+  color: #f2ecff;
+  font: inherit;
+  font-size: 14px;
+  letter-spacing: 0.12em;
+}
+
+.court-file:disabled { background: #1d2434; border-color: #2b3244; color: #6c748a; }
+
+@media (min-width: 700px) {
+  .court-sheet {
+    inset: 4vh auto;
+    left: 50%;
+    transform: translateX(-50%);
+    height: 92vh;
+    border: 1px solid #2b3244;
+    border-radius: 14px;
+  }
+}
+
+/* ------------------------------------------------------- a summons */
+
+/*
+ * Deliberately not styled like the rest of the docket.
+ *
+ * Every other card is something you are waiting on. This is something waiting
+ * on you, with a clock running — and Amendment VI is only worth anything if the
+ * person accused actually notices. Amber, because the Court's own violet is
+ * what a *decided* cause wears and the two must not be confused at a glance.
+ */
+.court-case.summons {
+  border-color: #8a6a2a;
+  background: #1e1a12;
+}
+
+.court-state.summons { background: #3a2e12; color: #e8c479; }
+
+.court-summons {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 8px;
+  background: #14110a;
+  border: 1px solid #4a3c1c;
+}
+
+.court-summons-head {
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  color: #e8c479;
+  margin-bottom: 8px;
+}
+
+.court-summons p { margin: 0 0 8px; font-size: 14px; color: #cfc4ae; }
+
+.court-answer {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 92px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  background: #0a0906;
+  border: 1px solid #4a3c1c;
+  border-radius: 8px;
+  color: #ece3d2;
+  font: inherit;
+  /* 16px, or iOS zooms the page when the field takes focus. */
+  font-size: 16px;
+  resize: vertical;
+}
+
+.court-answer:focus { outline: 2px solid #a8842e; outline-offset: 1px; }
+
+.court-summons-acts {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.court-summons-acts button {
+  flex: 1;
+  min-height: 48px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+}
+
+.court-summons-acts .court-decline {
+  background: #1d2434;
+  border: 1px solid #3a4356;
+  color: #aab3c6;
+}
+
+.court-summons-acts .court-reply {
+  background: #8a6a2a;
+  border: 1px solid #c79c46;
+  color: #fff6e2;
+}
+
+.court-summons-acts .court-reply:disabled {
+  background: #1d2434;
+  border-color: #2b3244;
+  color: #6c748a;
+}
+
+/* What each party said, once the hearing has closed. */
+.court-said { margin-top: 10px; }
+
+.court-quote {
+  font-size: 13px;
+  color: #aab3c6;
+  border-left: 2px solid #2b3244;
+  padding-left: 10px;
+  margin-bottom: 6px;
+}
+
+.court-quote.waived { color: #7b8399; font-style: italic; }
+
+/*
+ * The Court button, when a summons is waiting.
+ *
+ * The only control on the rail that lights up by itself. A slow pulse rather
+ * than a hard colour: it has to be noticed across a session without becoming
+ * the thing you are looking at while trying to play.
+ */
+.touch-btn.court-btn.alert {
+  border-color: #c79c46;
+  color: #ffe9bd;
+  animation: court-summons 2.4s ease-in-out infinite;
+}
+
+@keyframes court-summons {
+  0%, 100% { background: rgba(138, 106, 42, 0.25); }
+  50% { background: rgba(199, 156, 70, 0.55); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .touch-btn.court-btn.alert { animation: none; background: rgba(199, 156, 70, 0.45); }
+}
+
+/* ------------------------------------------------------- the teller's window */
+
+/*
+ * Reuses the Court sheet wholesale — same backdrop, same one-scrolling-child
+ * column, same 44px rule. What differs is that a bank deals in *quantities*,
+ * so the controls are steppers rather than fields: typing a number on a phone
+ * costs a keyboard, half the screen, and a dismiss, to say "five".
+ */
+
+
+.bank-balance {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 18px 0 22px;
+  border-bottom: 1px solid var(--edge, #2b3244);
+  margin-bottom: 18px;
+}
+
+.bank-figure {
+  font-size: 42px;
+  line-height: 1;
+  color: #d8e6c8;
+  font-variant-numeric: tabular-nums;
+}
+
+.bank-unit {
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  color: #7b8399;
+}
+
+.bank-books {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px;
+}
+
+.bank-books div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px;
+  background: #131826;
+  border: 1px solid #2b3244;
+  border-radius: 8px;
+}
+
+.bank-books b {
+  font-size: 18px;
+  color: #cfe0bd;
+  font-variant-numeric: tabular-nums;
+}
+
+.bank-books span { font-size: 11px; color: #7b8399; }
+
+/* The stepper. Five targets, all thumb-sized, no keyboard anywhere. */
+.bank-steps {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.bank-steps button {
+  flex: 1;
+  min-height: 52px;
+  min-width: 52px;
+  background: #1a2030;
+  border: 1px solid #2b3244;
+  border-radius: 8px;
+  color: #d7dce8;
+  font: inherit;
+  font-size: 15px;
+}
+
+.bank-steps button:active { background: #24406a; }
+
+.bank-value {
+  flex: 1.4;
+  display: grid;
+  place-items: center;
+  min-height: 52px;
+  background: #0a0d14;
+  border: 1px solid #3a5a3a;
+  border-radius: 8px;
+  color: #d8e6c8;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The ledger. */
+.bank-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  align-items: baseline;
+  padding: 9px 0;
+  border-bottom: 1px solid #1d2434;
+  font-size: 13px;
+}
+
+.bank-when { color: #7b8399; font-variant-numeric: tabular-nums; }
+.bank-what { color: #aab3c6; }
+.bank-amt { font-variant-numeric: tabular-nums; }
+.bank-amt.out { color: #e08a8a; }
+.bank-amt.in { color: #8ad8a0; }
+
+/* A bank is verdant, not violet: the sheet says so where the Court's says Court. */
+body.court-open .court-title { color: #c07cff; }
+.bank-tabs ~ .court-body .court-file { background: #2f6b3a; border-color: #4a9a58; }
+
+/* The teller button, like TALK and TUNE: present only where it means something. */
+.touch-btn.teller-btn { display: none; }
+.touch-side.at-counter .touch-btn.teller-btn,
+.at-counter .touch-btn.teller-btn { display: block; }
+
+/* ------------------------------------------------- the sheet, on the realm page */
+
+/*
+ * Clear of "Leave the Stone Realm".
+ *
+ * The realm page draws that pill on the *parent*, top-centre at z-50, over the
+ * frame the game runs in — see `components/stone-realm.tsx`, which puts it
+ * there because the game claims every other strip of screen. Nothing inside the
+ * frame can move it, so the sheets have to start below it. Without this the
+ * panel's own title sits underneath it and reads as "THE TREAS".
+ */
+.court-sheet {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 52px);
+}
+
+/*
+ * Tabs wrap; they do not scroll.
+ *
+ * A horizontally scrolling tab row hides whatever does not fit behind an edge,
+ * and the only hint is a scrollbar nobody looks at. At the Treasury that hid
+ * the MINT tab — so somebody standing at the mint with a bag of ore had no way
+ * to find the mint. Wrapping costs a second row on a narrow screen and makes
+ * every tab visible, which is the entire job of a tab row.
+ */
+.bank-tabs {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+
+.bank-tabs .court-tab {
+  flex: 1 1 30%;
+  min-width: 0;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+/* What is in your hand, said before the form offers to take it. */
+.bank-have {
+  padding: 10px 12px;
+  margin-bottom: 16px;
+  background: #131826;
+  border: 1px solid #2b3244;
+  border-radius: 8px;
+  font-size: 14px;
+  color: #aab3c6;
+}
+
+.bank-have b { color: #d8e6c8; font-variant-numeric: tabular-nums; }
+
+/* ------------------------------------------------------------- reading the law */
+
+/*
+ * Folded shut by default.
+ *
+ * A statute is a page and the Constitution is thirty of them; a panel that
+ * opened on all of it would be a wall nobody reads. Same fold the decided
+ * causes use, so the gesture is already learned.
+ */
+.law-fold { cursor: pointer; }
+.law-body { display: none; margin-top: 10px; }
+.law-fold.unfolded .law-body { display: block; }
+.law-fold.unfolded .court-more { display: none; }
+
+.law-sec { margin-top: 12px; }
+.law-sec b { color: #cfe0bd; font-size: 13px; }
+
+.law-clause {
+  margin: 6px 0 10px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #c2c9d8;
+}
+
+/* The citation, so a clause can be quoted back at an officer. */
+.law-id {
+  display: inline-block;
+  margin-top: 3px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: #7b8399;
+}
+
+/*
+ * The subject picker wraps rather than truncating.
+ *
+ * It clipped each clause at 64 characters, which made choosing what a bill was
+ * about a matter of guessing from half a sentence — and these are the only
+ * subjects the Assembly has any power over at all.
+ */
+.court-who-name {
+  white-space: normal;
+  line-height: 1.4;
+}
+
+/* ------------------------------------------------------------- the signboard */
+
+/*
+ * The editor, on a phone first.
+ *
+ * The one control here that genuinely needs a keyboard is the one the board
+ * exists for. Everything else — the colour, taking it down — is a tap, at the
+ * size a thumb actually is, because this codebase has already shipped a dialog
+ * that could not be finished without hardware keys.
+ */
+.sign-text {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 116px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  background: #0a0c10;
+  border: 1px solid #2b3244;
+  border-radius: 8px;
+  color: #e6ecf5;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.sign-text:focus { outline: 2px solid #7a4fd0; outline-offset: 1px; }
+
+.sign-warn {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #e0a94a;
+}
+
+/* Wraps, never scrolls. A control you have to swipe to find is a control
+ * nobody knows exists — the same rule the Court's tabs follow. */
+.sign-colours {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.sign-colour {
+  flex: 1 1 auto;
+  min-width: 88px;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: #141a26;
+  border: 1px solid #2b3244;
+  border-radius: 10px;
+  color: #aeb7c8;
+  font: inherit;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+}
+.sign-colour.on {
+  border-color: var(--swatch);
+  color: #f2f6ff;
+  background: #1b2331;
+}
+.sign-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: 0 0 10px var(--swatch);
+  flex: 0 0 auto;
+}
+.sign-colour-name { white-space: normal; }
+
+/*
+ * The preview is the board, not a picture of one: same dark glass, same glow,
+ * and the lines already trimmed and capped the way they will be set. A field
+ * that accepts a fifth line and drops it on save is a field that lies.
+ */
+.sign-preview {
+  margin-top: 6px;
+  padding: 14px 12px;
+  min-height: 88px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  background: #0a0c10;
+  border: 1px solid #2b3244;
+  border-radius: 8px;
+  text-align: center;
+}
+.sign-line {
+  color: #fff;
+  text-shadow: 0 0 12px var(--ink), 0 0 3px var(--ink);
+  font-size: 17px;
+  letter-spacing: 0.06em;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.sign-blank { color: var(--ink); text-shadow: none; opacity: 0.55; font-size: 14px; }
+
+.sign-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+.sign-actions .court-file { flex: 2 1 180px; width: auto; }
+
+.sign-down {
+  flex: 1 1 130px;
+  min-height: 52px;
+  background: #241a1a;
+  border: 1px solid #4a2c2c;
+  border-radius: 10px;
+  color: #e0a0a0;
+  font: inherit;
+  font-size: 13px;
+  letter-spacing: 0.1em;
+}
+
+/* Shown only while you are standing at a board, like TELLER at a counter. */
+.touch-btn.sign-btn { display: none; }
+.touch-side.at-board .touch-btn.sign-btn,
+.at-board .touch-btn.sign-btn { display: block; }
+
+/* ---------------------------------------------------- watching the Assembly */
+
+/*
+ * At the top, because that is the one strip of a phone screen the touch rails
+ * do not claim — the hotbar owns the bottom, the verb column the right, the
+ * joystick the left. Below the safe-area inset and the parent page's own pill,
+ * for the same reason the Court sheet is: this is inside an iframe on a site
+ * that has a header of its own.
+ */
+.assembly {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 56px);
+  /*
+   * Bounded by the rails rather than centred on the viewport.
+   *
+   * Centred at 94vw it ran straight under the verb column — TOOL, FLY, MAP and
+   * the rest sit at `right: 18px` and are 74px wide, so on a phone the right
+   * third of the countdown was behind buttons and the buttons were behind the
+   * countdown. Anchoring to both edges instead means the strip is always
+   * exactly as wide as the free space is, on any handset, with no width to
+   * guess at: the content inside is centred, so it still reads as centred.
+   */
+  left: calc(10px + env(safe-area-inset-left, 0px));
+  right: calc(104px + env(safe-area-inset-right, 0px));
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: auto;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* With room to spare, put it back in the middle where a banner belongs. */
+@media (min-width: 900px) {
+  .assembly {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: 620px;
+  }
+}
+.assembly.hidden { display: none; }
+
+.assembly-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px 14px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(10, 13, 18, 0.86);
+  border: 1px solid #4a3c1c;
+  color: #e8dcc0;
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  text-align: center;
+}
+.assembly-banner b { color: #ffb338; font-weight: 700; }
+.assembly-banner span { color: #b8ae98; letter-spacing: 0.08em; }
+
+/* The one number worth reading at a glance. */
+.assembly-banner .clock {
+  color: #fff;
+  font-size: 20px;
+  letter-spacing: 0.1em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sitting now: it should be obvious from the far side of the room. */
+.assembly-banner b.sitting {
+  color: #ffd67a;
+  animation: assembly-pulse 2.2s ease-in-out infinite;
+}
+.assembly-banner b.risen { color: #9fd4a0; }
+
+@keyframes assembly-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assembly-banner b.sitting { animation: none; }
+}
+
+/*
+ * What was done, as it is done. Wraps rather than scrolls — a row you have to
+ * swipe hides the act you most wanted to see, which is the same rule the tab
+ * rows follow.
+ */
+/*
+ * One act at a time, centred.
+ *
+ * This wrapped a list, which on a phone became a wall of overlapping pills
+ * covering the room they described — nine of them for three Delegates voting on
+ * three bills each. It holds a single pill now and the rest arrive in turn; see
+ * `showAct`. `min-height` keeps the panel from collapsing between rotations,
+ * which would jump everything above it.
+ */
+.assembly-acts {
+  display: flex;
+  justify-content: center;
+  min-height: 26px;
+}
+.assembly-acts:empty { display: none; }
+
+/*
+ * The counter on a rotating act — "3 of 9".
+ *
+ * Inside the pill rather than beside it, so one act is one object on the
+ * screen. Dimmed and small: it is orientation, not information, and the reader
+ * came for the sentence in front of it.
+ */
+.act-of {
+  margin-left: 8px;
+  opacity: 0.55;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+.act {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 179, 56, 0.14);
+  border: 1px solid rgba(255, 179, 56, 0.4);
+  color: #f0dcb4;
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  line-height: 1.5;
+}
+/* A power the Realm refused. Worth seeing: it is where the limits show. */
+.act.bad {
+  background: rgba(255, 122, 94, 0.13);
+  border-color: rgba(255, 122, 94, 0.45);
+  color: #f0c0b4;
+}
+
+/*
+ * The result of a sitting, in the banner.
+ *
+ * Wraps onto its own line rather than sitting beside the heading, because it is
+ * a sentence — "Nothing was carried", or the name of a bill and what became of
+ * it — and a sentence squeezed into the gap after a heading is a sentence
+ * nobody finishes reading.
+ */
+.assembly-banner .outcome {
+  flex-basis: 100%;
+  color: #d8e4d0;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+}
+
+/*
+ * Two rooms, and only ever one of them on the screen — you cannot stand in the
+ * Town Hall and the Steward's House at once. The second panel is stacked
+ * anyway, in case a plan is ever raised overlapping another.
+ */
+.assembly + .assembly { top: calc(env(safe-area-inset-top, 0px) + 130px); }
+
+/*
+ * A question before the People, in violet — the Journal's colour, because this
+ * is the one act that is recorded there with no officer's name against it.
+ */
+.court-case.question { border-color: #4a3a6a; }
+
+/*
+ * A poll that is over.
+ *
+ * Deliberately quieter than an open one and coloured by the outcome rather than
+ * by the branch — it is a result, not a thing asking for you. Green carried,
+ * grey did not, and neither wears the amber a summons uses, because nothing
+ * here is waiting on the reader.
+ */
+.court-case.decided-poll {
+  background: #12161a;
+  opacity: 0.92;
+}
+.court-case.decided-poll.carried { border-color: #2f6a48; }
+.court-case.decided-poll.carried .court-summons-head { color: #7fd6a4; }
+.court-case.decided-poll.lost { border-color: #4a4a52; }
+.court-case.decided-poll.lost .court-summons-head { color: #9aa0aa; }
+.court-case.question .court-summons-head { color: #b571ff; }
+.court-summons-acts .court-reply.on,
+.court-summons-acts .court-decline.on { outline: 2px solid currentColor; }
+
+/*
+ * A chamber that was due and had nothing to do.
+ *
+ * Muted rather than alarming: it is the ordinary state of a legislature with an
+ * empty order paper, and colouring it like a fault would teach people that the
+ * government is broken most of the time.
+ */
+.assembly-banner b.idle { color: #9aa4b8; }
+
+/* ------------------------------------------------- the road being set out */
+
+/*
+ * The run you are aiming at, in numbers.
+ *
+ * Same gutters as the Assembly's banner and just below it, for the same reason:
+ * the verb column owns the right of the screen and the joystick the left, and
+ * anything centred on the viewport ends up under one of them on a phone.
+ */
+.roadline {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 118px);
+  left: calc(10px + env(safe-area-inset-left, 0px));
+  right: calc(104px + env(safe-area-inset-right, 0px));
+  z-index: 39;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: rgba(10, 13, 18, 0.86);
+  border: 1px solid #4a3c1c;
+  color: #ffd89a;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  line-height: 1.45;
+  text-align: center;
+  pointer-events: none;
+}
+.roadline.hidden { display: none; }
+
+/* Refused, and it should read as refused before you place. */
+.roadline.bad {
+  border-color: #5a2c22;
+  color: #ffb0a0;
+}
+
+@media (min-width: 900px) {
+  .roadline {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: 620px;
+  }
+}
+
+/* --------------------------------------------------------- the underworld */
+
+/*
+ * The only thing worth knowing while you are down there.
+ *
+ * Its own strip rather than a notification, because a notification fades and
+ * this does not stop being true. Same gutters as everything else at the top,
+ * so it clears the verb column on a phone.
+ */
+.underworld-clock {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 56px);
+  left: calc(10px + env(safe-area-inset-left, 0px));
+  right: calc(104px + env(safe-area-inset-right, 0px));
+  z-index: 41;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(14, 4, 2, 0.88);
+  border: 1px solid #5a2410;
+  color: #ffb08a;
+  font-size: 15px;
+  letter-spacing: 0.16em;
+  text-align: center;
+  pointer-events: none;
+  text-shadow: 0 0 12px rgba(255, 90, 30, 0.5);
+}
+.underworld-clock.hidden { display: none; }
+
+@media (min-width: 900px) {
+  .underworld-clock {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: 620px;
+  }
+}
+
+/* ---------------------------------------------------------------- dying */
+
+/*
+ * The dark closing in from the outside.
+ *
+ * A radial mask over everything, driven by one custom property so the whole
+ * effect is a single repaint per frame. `--closed` runs 0 to 1; the transparent
+ * hole in the middle shrinks as it rises, which is what a closing eye does.
+ */
+.dying {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(0, 0, 0, 0) calc((1 - var(--closed, 0)) * 62%),
+    rgba(0, 0, 0, 0.82) calc((1 - var(--closed, 0)) * 78% + 6%),
+    rgba(0, 0, 0, 1) calc((1 - var(--closed, 0)) * 96% + 12%)
+  );
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dying.hidden { display: none; }
+
+.dying-word {
+  opacity: var(--word, 0);
+  color: #e8c9a0;
+  font-size: clamp(14px, 4vw, 20px);
+  letter-spacing: 0.3em;
+  text-align: center;
+  padding: 0 12vw;
+  line-height: 1.7;
+  text-shadow: 0 0 18px rgba(0, 0, 0, 0.9);
+}
+
+/* ------------------------------------------------------------- the Time Stone
+ *
+ * Shares the Court's sheet, because it is the same kind of thing: a panel that
+ * takes the screen and asks the server what is true. Only the parts the Court
+ * has no use for are here — a dial over the days, and a row per mind.
+ */
+.timestone .court-title { color: #6fe8a0; }
+
+.stone-dial { display: flex; align-items: center; gap: 14px; margin: 6px 0 2px; }
+.stone-slider { flex: 1; accent-color: #4fd888; min-width: 0; }
+/* Big enough for a thumb, because this is tested on a phone first. */
+.stone-slider::-webkit-slider-thumb { width: 26px; height: 26px; }
+.stone-day {
+  font-family: ui-monospace, monospace;
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  color: #bff5d4;
+  white-space: nowrap;
+}
+
+.stone-group { margin-top: 14px; }
+.stone-group-name {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(190, 240, 210, 0.55);
+  margin-bottom: 6px;
+}
+/*
+ * One row per agent: who, and what thinks for them.
+ *
+ * Wrapped rather than in a fixed two-column grid — there are thirteen of these
+ * and a name column wide enough for "Delegate, seat 3" leaves a phone no room
+ * for the dial beside it.
+ */
+.stone-mind {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 5px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 14px;
+}
+.stone-mind:last-child { border-bottom: 0; }
+.stone-mind > span { color: #d8e6dd; }
+.stone-mind select {
+  flex: 1 1 160px;
+  min-width: 140px;
+  min-height: 34px;
+  background: rgba(20, 40, 30, 0.6);
+  color: #cfeeda;
+  border: 1px solid rgba(120, 220, 160, 0.35);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+/*
+ * A branch, named where it cannot be missed.
+ *
+ * Green, like the stone that opened it, and never the same colour as anything
+ * in the parent's readout — the one question this must always answer at a
+ * glance is "am I in the real one".
+ */
+.stats .row b.branch { color: #6fe8a0; letter-spacing: 0.08em; }
+
+/*
+ * Where you are, said before anything else on the panel.
+ *
+ * A branch and the Realm are visually identical, so this is the one thing on
+ * the sheet that must be unmistakable at a glance — hence a filled band rather
+ * than another line of text among lines of text.
+ */
+.stone-here { border-radius: 10px; padding: 12px 14px; }
+.stone-here.parent {
+  background: rgba(120, 160, 220, 0.10);
+  border: 1px solid rgba(140, 180, 240, 0.28);
+}
+.stone-here.branch {
+  background: rgba(80, 220, 140, 0.12);
+  border: 1px solid rgba(110, 232, 160, 0.40);
+}
+.stone-where {
+  font-size: 17px;
+  letter-spacing: 0.03em;
+  margin: 4px 0 2px;
+}
+.stone-here.parent .stone-where { color: #cfe0ff; }
+.stone-here.branch .stone-where { color: #9df5bf; }
+/* The world you are standing in, marked in its own list. */
+.stone-you {
+  text-align: center;
+  color: #9df5bf;
+  letter-spacing: 0.12em;
+  padding: 6px 0 2px;
+}
+
+/*
+ * The control for sending an inhabitant to another world.
+ *
+ * Sized to the same 44px floor as everything else in this panel, because it is
+ * reached on a phone with a thumb and a select that is only as tall as its text
+ * is a select that opens the wrong row about a third of the time.
+ */
+/*
+ * Also the text field a candidate says why in. Same control, same row, same
+ * thumb — a 13px input beside a 44px button is a target people miss.
+ */
+.court-summons-acts input.court-pick { min-width: 8rem; }
+
+.court-summons-acts .court-pick {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 6px;
+  background: #1d2434;
+  border: 1px solid #3a4356;
+  color: #aab3c6;
+  font: inherit;
+  font-size: 13px;
+  /* Wraps rather than pushing the buttons off the row on a narrow screen. */
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/*
+ * The Neural Lattice's panel borrows the coil's. Its mode row has nine words,
+ * so it wraps into a grid rather than running off the side of a phone, and
+ * every target is at least 44px, which a thumb can hit.
+ */
+.tesla.lattice .lattice-grid { flex-wrap: wrap; }
+.tesla.lattice .lattice-grid button { flex: 1 1 30%; min-height: 44px; }
+.tesla.lattice .tesla-words button { min-height: 44px; }
+.tesla.lattice .lattice-note { flex-basis: 100%; opacity: 0.8; font-weight: 400; white-space: normal; }

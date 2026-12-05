@@ -1,0 +1,45 @@
+{
+  "name": "stone-craft",
+  "private": true,
+  "license": "MIT",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "npm run server & npm run -s wait:api && vite",
+    "server": "tsx watch server/index.ts",
+    "client": "vite",
+    "build": "tsc --noEmit && vite build",
+    "start": "tsx server/index.ts",
+    "preview": "vite preview",
+    "check": "tsc --noEmit && node scripts/chancecheck.mjs && node scripts/headercheck.mjs && node scripts/strikercheck.mjs && node scripts/rescuecheck.mjs && node scripts/latticecheck.mjs",
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down",
+    "db:reset": "docker compose down -v && docker compose up -d",
+    "db:psql": "docker exec -it stonecraft-db psql -U stonecraft -d stonecraft",
+    "wait:api": "node scripts/wait-for-api.mjs",
+    "db:backup": "node scripts/backup-db.mjs",
+    "db:test": "docker exec stonecraft-db psql -U stonecraft -d postgres -c 'CREATE DATABASE stonecraft_test' || true",
+    "build:embed": "vite build --mode embed",
+    "build:realm": "vite build --mode embed && rm -rf ../Psalm-Radio/public/stonecraft && mkdir -p ../Psalm-Radio/public/stonecraft ../Psalm-Radio/socket && cp -r dist-embed/. ../Psalm-Radio/public/stonecraft/ && node scripts/copy-realtime.mjs && npx tsx scripts/copy-catalogue.ts && npm run build:observatory && npm run build:walker && npm run build:haggle && npm run build:lattice",
+    "build:observatory": "vite build --mode observatory && rm -rf ../Psalm-Radio/public/observatory && mkdir -p ../Psalm-Radio/public/observatory && cp -r dist-observatory/. ../Psalm-Radio/public/observatory/",
+    "build:lattice": "esbuild src/game/lattice.ts --bundle --platform=node --format=esm --outfile=../Psalm-Radio/src/lib/mind/lattice.mjs --log-level=warning",
+    "build:walker": "esbuild src/walker.ts --bundle --platform=node --format=esm --outfile=../Psalm-Radio/src/lib/mind/walker.mjs --log-level=warning",
+    "build:haggle": "esbuild src/haggle.ts --bundle --platform=node --format=esm --outfile=../Psalm-Radio/src/lib/mind/haggle.mjs --log-level=warning"
+  },
+  "dependencies": {
+    "@types/ws": "^8.18.1",
+    "express": "^5.2.1",
+    "pg": "^8.22.0",
+    "three": "^0.185.1",
+    "ws": "^8.21.1"
+  },
+  "devDependencies": {
+    "@shaderfrog/glsl-parser": "^7.0.1",
+    "@types/express": "^5.0.6",
+    "@types/pg": "^8.20.0",
+    "@types/three": "^0.185.1",
+    "tsx": "^4.23.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.1.5"
+  }
+}
