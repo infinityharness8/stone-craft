@@ -6664,6 +6664,20 @@ function arriveAt(bodyId: string): void {
     coils.load(mine.coils);
     for (const c of coils.all()) pendingControlFix.push(c);
     lattices.load(mine.lattices);
+    /*
+     * Everything cleared above comes back, not just most of it.
+     *
+     * These five were cleared and never reloaded, which bumped their versions,
+     * so the next ten-second save sent them empty — and the Realm merges by key,
+     * so empty replaced what was stored. `resurrect()` arrives home, so dying
+     * and coming back wrote empty domains, ark, Eden and both tamed drakes over
+     * Cairn's. `reloadcheck` holds this list against `boot()`'s.
+     */
+    drakeById.get('voidglow')?.drake.importState(mine.drake as never);
+    drakeById.get('stormglass')?.drake.importState(mine.drake2 as never);
+    edenFolk.load(mine.eden);
+    shipwright.load(mine.ark);
+    holdings.load(mine.domains);
   }).finally(() => {
     worldSettling = false;
   });
