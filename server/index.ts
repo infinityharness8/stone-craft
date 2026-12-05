@@ -363,6 +363,39 @@ app.put('/api/worlds/:id/machines', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+/*
+ * The Account's row. The Realm keeps it once for every Branch; this server has
+ * no Branches, so it is simply the world-state row named `account`.
+ */
+app.get('/api/worlds/:id/account', wrap(async (req, res) => {
+  const worldId = int(req.params.id);
+  if (worldId === null) {
+    res.status(400).json({ error: 'bad world id' });
+    return;
+  }
+  const { rows } = await pool.query(
+    'SELECT data FROM machine_settings WHERE world_id = $1 AND body = $2',
+    [worldId, 'account'],
+  );
+  res.json(rows[0]?.data ?? {});
+}));
+
+app.put('/api/worlds/:id/account', wrap(async (req, res) => {
+  const worldId = int(req.params.id);
+  if (worldId === null) {
+    res.status(400).json({ error: 'bad world id' });
+    return;
+  }
+  const { session: _session, ...incoming } = (req.body ?? {}) as Record<string, unknown>;
+  await pool.query(
+    `INSERT INTO machine_settings (world_id, body, data) VALUES ($1, 'account', $2)
+     ON CONFLICT (world_id, body) DO UPDATE
+       SET data = machine_settings.data || EXCLUDED.data, updated_at = now()`,
+    [worldId, incoming],
+  );
+  res.json({ ok: true });
+}));
+
 /** Which Body a world-state request is for: Cairn unless it says, `*` for the Realm. */
 function bodyOf(raw: unknown): string {
   return typeof raw === 'string' && /^[a-z*][a-z0-9*-]{0,63}$/.test(raw) ? raw : 'cairn';

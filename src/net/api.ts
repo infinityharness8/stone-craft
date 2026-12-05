@@ -420,6 +420,41 @@ export class Api {
     }
   }
 
+  /**
+   * The Account: StoneCraft's playable Genesis, kept in one row the server
+   * shares between every Branch. Same shape as the world-state calls; a row of
+   * its own because a Time Stone Branch must not fork it.
+   */
+  async loadAccount(): Promise<Record<string, unknown> | null> {
+    if (this.worldId === null) return null;
+    return this.request<Record<string, unknown>>(`/worlds/${this.worldId}/account`);
+  }
+
+  async saveAccount(data: object): Promise<boolean> {
+    if (this.worldId === null) return false;
+    const res = await this.request<{ ok: boolean; stale?: boolean }>(
+      `/worlds/${this.worldId}/account`,
+      { method: 'PUT', body: JSON.stringify({ ...data, session: this.session }) },
+    );
+    if (res?.stale) this.superseded = true;
+    return res !== null && res.ok !== false;
+  }
+
+  /** As `saveMachinesBeacon`: survives the page going away, carries the claim. */
+  saveAccountBeacon(data: object): void {
+    if (this.worldId === null) return;
+    try {
+      void fetch(`${this.base}/worlds/${this.worldId}/account`, {
+        method: 'PUT',
+        headers: realmHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({ ...data, session: this.session }),
+        keepalive: true,
+      });
+    } catch {
+      // Nothing useful to do while the page is going away.
+    }
+  }
+
   async loadPlayer(name: string, attempts = 6, delayMs = 500): Promise<PlayerSave | null> {
     if (this.worldId === null) return null;
     /*
