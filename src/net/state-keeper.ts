@@ -32,7 +32,11 @@
  * - **Nothing is written while a Body is still arriving.** Every Body store was
  *   just emptied, so the first save would write an empty world over a full one.
  * - **Only stores move their own versions.** This remembers the version it last
- *   saved; nothing resets a counter from outside.
+ *   saved; nothing resets a counter from outside. A store with no version is
+ *   compared by what it would save instead.
+ * - **Only what changed is written.** The Realm merges a row by key, so a key
+ *   left out is left alone. Two Members changing different things on one Body
+ *   no longer overwrite each other's with their own stale copy.
  *
  * The server sits behind a `StatePort`: HTTP to the Realm in the game, and an
  * in-memory port in `tools/statecheck.ts`. Two adapters, one seam.
@@ -51,16 +55,18 @@ export interface Kept {
    */
   key: string | null;
   scope: Scope;
-  /** Rises whenever what it would save changes. Only the store moves it. */
-  version(): number;
+  /**
+   * Rises whenever what it would save changes. Only the store moves it.
+   *
+   * Leave it out for a store whose state drifts continuously (the soldiers on
+   * the field move every frame): it is then compared by what `save()` returns,
+   * so it is written when that differs from what was last written, and not
+   * otherwise.
+   */
+  version?(): number;
   save(): unknown;
   /** Replace everything it holds with this. `undefined` means empty. */
   load(raw: unknown): void;
-  /**
-   * Sent on the way out even if nothing changed. For stores without a
-   * trustworthy version, which were always sent then. Off by default.
-   */
-  alwaysOnExit?: boolean;
 }
 
 /** The server, as far as remembering goes. */
@@ -74,8 +80,8 @@ export interface StatePort {
 
 export class StateKeeper {
   private readonly kept: Kept[] = [];
-  /** The version each store had when it was last loaded or written. */
-  private readonly savedAt = new Map<Kept, number>();
+  /** Each store's version (or saved content) when it was last loaded or written. */
+  private readonly savedAt = new Map<Kept, number | string>();
   /** Rows whose last read failed. Never written until one succeeds. */
   private readonly unreadable = new Set<string>();
   private body: string | null = null;
@@ -150,25 +156,24 @@ export class StateKeeper {
     }
   }
 
-  /** Write every row that has changed. The ten-second save. */
+  /** Write what has changed, row by row. The ten-second save. */
   async tick(): Promise<void> {
     if (this.settlingNow) return;
     const writes: Array<Promise<boolean>> = [];
     for (const [row, stores] of this.rows()) {
-      if (!stores.some((k) => this.changed(k))) continue;
-      const doc = this.collect(stores);
+      const send = stores.filter((k) => this.changed(k));
+      if (send.length === 0) continue;
+      const doc = this.collect(send);
       if (doc) writes.push(this.port.save(row, doc));
     }
     await Promise.all(writes);
   }
 
-  /** The save on the way out: every changed row, and anything always sent. */
+  /** The save on the way out: everything changed since the last tick. */
   beacon(): void {
     if (this.settlingNow) return;
     for (const [row, stores] of this.rows()) {
-      const send = stores.some((k) => this.changed(k))
-        ? stores
-        : stores.filter((k) => k.alwaysOnExit);
+      const send = stores.filter((k) => this.changed(k));
       if (send.length === 0) continue;
       const doc = this.collect(send);
       if (doc) this.port.beacon(row, doc);
@@ -206,11 +211,16 @@ export class StateKeeper {
 
   private loadOne(k: Kept, doc: Record<string, unknown> | null): void {
     k.load(doc === null ? undefined : k.key === null ? doc : doc[k.key]);
-    this.savedAt.set(k, k.version());
+    this.savedAt.set(k, this.mark(k));
   }
 
   private changed(k: Kept): boolean {
-    return k.version() !== this.savedAt.get(k);
+    return this.mark(k) !== this.savedAt.get(k);
+  }
+
+  /** What "unchanged" is measured against: the version, or else the content. */
+  private mark(k: Kept, saved?: unknown): number | string {
+    return k.version ? k.version() : JSON.stringify(saved ?? k.save()) ?? '';
   }
 
   /** The row's document, or null if the row must not be written. */
@@ -219,10 +229,10 @@ export class StateKeeper {
     if (this.unreadable.has(row) || this.body === null) return null;
     const doc: Record<string, unknown> = {};
     for (const k of stores) {
-      // Read before saving, as the old loop zeroed before writing: a change
-      // made while the write is in flight is a change for the next one.
-      this.savedAt.set(k, k.version());
+      // Marked before the write lands: a change made while it is in flight is
+      // a change for the next one.
       const value = k.save();
+      this.savedAt.set(k, this.mark(k, value));
       if (k.key === null) Object.assign(doc, value as object);
       else doc[k.key] = value;
     }
