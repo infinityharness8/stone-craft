@@ -1309,12 +1309,16 @@ export const RECIPES: Recipe[] = [
     output: Block.LightPanel,
     // Sixteen, because a shard is worth 73 and two panels were worth 12: the
     // road the shard-makers were given to sell down lost five-sixths of the
-    // shard. 13 is where it stops losing and above 17 it undercuts the flux road
-    // and drags every panel's price down with it; 16 is the market's own 1.25.
+    // shard. Above 17 it undercuts the flux road and drags every panel's price
+    // down with it.
     count: 16,
     inputs: [
       { id: Item.LumenShard, count: 1 },
-      { id: Block.Silica, count: 2 },
+      // Eight, not two: sixteen panes from two silica read as the shard making
+      // glass out of nothing. Eight costs 89 against 96 made, so the road still
+      // pays, and does not undercut the flux road's price of 6. Sixteen (one per
+      // pane) would cost 105 and lose again. See issue #5.
+      { id: Block.Silica, count: 8 },
     ],
     tier: 2,
     note: 'A shard set behind a pane spreads its light across the whole face. '
