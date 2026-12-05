@@ -22,7 +22,7 @@ import { DefendJob, type Assailant, type JobBody, type JobContext } from '../src
 import { ANDROID_MODES, isAndroidMode } from '../src/entity/android';
 import { folkById } from '../src/game/folk';
 import { grantsFor, mayWith, MODE_NEEDS } from '../src/game/arc-powers';
-import { LETGO, PATIENCE, struck, turned, type Grudge } from '../src/entity/folk-host';
+import { LETGO, PATIENCE, strikerOf, struck, turned, type Grudge } from '../src/entity/folk-host';
 
 const here = new URL('.', import.meta.url).pathname;
 
@@ -219,8 +219,13 @@ console.log('\n--- a felling is a setback, not a deletion ---');
   check('  and every blast in the game does',
     blasts.length > 0 && blasts.every((b) => /,\s*(by|'[^']+')\s*\)$/.test(b)),
     `${blasts.length} blast sites`);
+  // Asked of the functions rather than their spelling: the rule moved into
+  // `strikerOf` and `struck` and the old text search went red on a refactor.
+  const passerby = { name: 'Wolf', player: false } as unknown as Assailant;
   check('  and a named cause is believed over the lookup',
-    /const who = by\s*\?\s*null/.test(host.replace(/\n\s*/g, ' ')));
+    strikerOf(passerby, 'drake fire') === 'drake fire'
+    && struck(null, passerby, 0, 'drake fire').byName === 'drake fire'
+    && strikerOf(passerby) === 'Wolf');
 
   /*
    * And they come back. Removing somebody outright turned a wolf into a
@@ -248,7 +253,7 @@ console.log('\n--- a felling is a setback, not a deletion ---');
    * either have passed already or never arrive.
    */
   check('  and a recovery is saved as time left, not a deadline',
-    /left: Math\.max\(0, f\.at - now\)/.test(host));
+    /left: (?:f\.dead \? 0 : )?Math\.max\(0, f\.at - now\)/.test(host));
 }
 
 console.log('\n--- and a defence that can actually be won ---');

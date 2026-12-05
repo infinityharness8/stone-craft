@@ -1307,14 +1307,18 @@ export const RECIPES: Recipe[] = [
      */
     id: 'light-panel-lit',
     output: Block.LightPanel,
-    count: 2,
+    // Sixteen, because a shard is worth 73 and two panels were worth 12: the
+    // road the shard-makers were given to sell down lost five-sixths of the
+    // shard. 13 is where it stops losing and above 17 it undercuts the flux road
+    // and drags every panel's price down with it; 16 is the market's own 1.25.
+    count: 16,
     inputs: [
       { id: Item.LumenShard, count: 1 },
       { id: Block.Silica, count: 2 },
     ],
     tier: 2,
     note: 'A shard set behind a pane spreads its light across the whole face. '
-        + 'Two panels from one shard, and no flux burned to do it.',
+        + 'Sixteen panels from one shard, and no flux burned to do it.',
   },
   {
     /*
@@ -1340,7 +1344,9 @@ export const RECIPES: Recipe[] = [
   {
     id: 'beacon',
     output: Block.Beacon,
-    count: 1,
+    // Two, since Halden's panel road made a beacon worth 70 and this one costs
+    // 116 to feed. Two is 140, and does not undercut the panel road's price.
+    count: 2,
     inputs: [
       { id: Item.AureliteMatrix, count: 1 },
       { id: Block.AlloyPlate, count: 4 },

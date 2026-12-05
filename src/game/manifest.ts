@@ -182,6 +182,22 @@ const SPIRITS: Record<string, string> = {
   'hollow-king': 'Hollow King',
 };
 
+/**
+ * Creatures that belong to somebody, and are not counted on their own.
+ *
+ * A hound never occurs in the wild — its `worlds` list is empty, and it exists
+ * because a Member keeps one. So it is not a kind the ark has to save from
+ * extinction: there is no population of hounds on the dry land for 7:22 to
+ * count, only the one at somebody's heel, and it goes where its keeper goes.
+ * Excused as a kind, not abandoned as an animal.
+ *
+ * Arguable in the same way the spirits are — the other reading is a berth by
+ * twos as an unclean beast, beside the drakes. Written down so it can be.
+ */
+const COMPANIONS: Record<string, string> = {
+  hound: 'Hound',
+};
+
 /** What is said of each of them, in the same shape a berth's reason takes. */
 export function exempt(): Array<{ id: string; name: string; because: string }> {
   return [
@@ -197,6 +213,12 @@ export function exempt(): Array<{ id: string; name: string; because: string }> {
       because: 'Under the Realm, and not a living creature of the dry land. '
              + '7:22 counts all in whose nostrils was the breath of life; this '
              + 'has neither, whatever else it has.',
+    })),
+    ...Object.entries(COMPANIONS).map(([id, name]) => ({
+      id,
+      name,
+      because: 'Kept, not wild. There are none on the dry land but the ones at '
+             + 'somebody\'s heel, and each goes where its keeper goes.',
     })),
   ];
 }
@@ -301,4 +323,5 @@ export const RULED: string[] = [
   ...Object.keys(RULING),
   ...Object.keys(OFFWORLD),
   ...Object.keys(SPIRITS),
+  ...Object.keys(COMPANIONS),
 ];

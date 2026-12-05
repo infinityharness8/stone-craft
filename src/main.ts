@@ -12743,7 +12743,7 @@ function frame(): void {
        * said MINE while the Time Stone was in hand would be offering to dig a
        * hole with a clock.
        */
-      input.setPressVerb('READ THE STONE');
+      input.setPressVerb('READ');
     } else {
       const aim = aimedAttachment();
       const def = aim ? attachmentDef(aim.block) : null;
