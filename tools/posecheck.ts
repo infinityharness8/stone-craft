@@ -113,25 +113,13 @@ console.log('\n--- a held pose stops the feet ---');
   } else ok('and the renderer passes it on', 'village-bodies hands act to the rig');
 }
 
-console.log('\n--- the body is three tools, and they resolve by name ---');
+console.log('\n--- the body obeys only what it knows ---');
 {
-  const route = readFileSync(
-    '../Psalm-Radio/src/app/api/stonecraft/character/route.ts', 'utf8',
-  );
-  for (const tool of ['pose', 'face', 'walk_to']) {
-    if (!new RegExp(`name: "${tool}"`).test(route)) fail(`the ${tool} tool is gone`);
-  }
-  ok('pose, face and walk_to', 'declared on the character route');
-
   /*
-   * Every argument is an enum of things that exist. A model asked for free text
-   * will invent a landmark, and an invented landmark is a silent no-op — so the
-   * refusal happens in the schema rather than in a validator nobody reads.
+   * That the character route offers `pose`, `face` and `walk_to`, each from a
+   * closed list, is checked in Psalm Radio (`scripts/stonecraftcheck.ts`),
+   * where the route lives. This half is the client refusing anything else.
    */
-  if (!/enum: poses/.test(route)) fail('pose takes free text rather than a known pose');
-  if (!/enum: targets/.test(route)) fail('face and walk_to take free text');
-  else ok('and each argument is a closed list', 'nothing can be invented');
-
   const main = readFileSync('src/main.ts', 'utf8');
   if (!/function carryOut\(/.test(main)) fail('nothing carries the intention out');
   else if (!/ACTS as string\[\]\)\.includes\(doing\.pose\)/.test(main)) {
