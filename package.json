@@ -11,6 +11,7 @@
     "build": "tsc --noEmit && vite build",
     "start": "tsx server/index.ts",
     "preview": "vite preview",
+    "test": "node scripts/run-checks.mjs",
     "check": "tsc --noEmit && node scripts/chancecheck.mjs && node scripts/headercheck.mjs && node scripts/strikercheck.mjs && node scripts/rescuecheck.mjs && node scripts/latticecheck.mjs",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down",
