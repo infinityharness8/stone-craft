@@ -46,13 +46,16 @@
  * in-memory port in `tools/statecheck.ts`. Two adapters, one seam.
  */
 
-export type Scope = 'body' | 'realm' | 'account';
+export type Scope = 'body' | 'realm' | 'account' | 'player';
 
 /** The row the Realm keeps for itself, as opposed to one per Body. */
 export const REALM_ROW = '*';
 
 /** The Account's row, shared by every Branch. */
 export const ACCOUNT_ROW = 'account';
+
+/** The Member's own row: their player save. */
+export const PLAYER_ROW = 'player';
 
 /** One store, as the State keeper sees it. */
 export interface Kept {
@@ -84,6 +87,15 @@ export interface Kept {
    * does not have it yet; written to its own row from then on.
    */
   formerly?: string;
+  /**
+   * Empty the key in its `formerly` row once it has been written to its own.
+   *
+   * For something that can only be in one place: a tamed drake taken from
+   * Cairn's row by the Member who adopts him must not be adopted again by the
+   * next Member to load. Left as it was, the old copy is what everyone after
+   * the first would find.
+   */
+  vacate?: boolean;
 }
 
 /** The server, as far as remembering goes. */
@@ -195,17 +207,41 @@ export class StateKeeper {
     for (const [row, stores] of this.rows()) {
       const send = stores.filter((k) => this.changed(k));
       if (send.length === 0) continue;
+      const leaving = send.filter((k) => k.vacate && this.moving.has(k));
       const doc = this.collect(send);
-      if (doc) writes.push(this.port.save(row, doc));
+      if (!doc) continue;
+      writes.push(this.port.save(row, doc).then(async (ok) => {
+        if (ok) await this.vacate(leaving);
+        // Not written: still to move, and the old row keeps its copy.
+        else for (const k of leaving) this.moving.add(k);
+        return ok;
+      }));
     }
     await Promise.all(writes);
+  }
+
+  /**
+   * Empty what has just moved out of its former row.
+   *
+   * Only after the write to its own row has landed: emptying first and then
+   * failing that write would lose it from both.
+   */
+  private async vacate(stores: Kept[]): Promise<void> {
+    const rows = new Map<string, Record<string, unknown>>();
+    for (const k of stores) {
+      if (!k.formerly || k.key === null) continue;
+      // `null`, not empty: "moved away", which nobody after adopts.
+      rows.set(k.formerly, { ...(rows.get(k.formerly) ?? {}), [k.key]: null });
+    }
+    await Promise.all([...rows].map(([row, doc]) => this.port.save(row, doc)));
   }
 
   /** The save on the way out: everything changed since the last tick. */
   beacon(): void {
     if (this.settlingNow) return;
     for (const [row, stores] of this.rows()) {
-      const send = stores.filter((k) => this.changed(k));
+      // A move that must vacate waits for a tick, which can see it land.
+      const send = stores.filter((k) => this.changed(k) && !(k.vacate && this.moving.has(k)));
       if (send.length === 0) continue;
       const doc = this.collect(send);
       if (doc) this.port.beacon(row, doc);
@@ -222,7 +258,8 @@ export class StateKeeper {
     if (this.settlingNow) return false;
     const writes: Array<Promise<boolean>> = [];
     for (const [row, stores] of this.rows()) {
-      const send = stores.filter((k) => k.key !== null && keys.includes(k.key));
+      const send = stores.filter((k) => k.key !== null && keys.includes(k.key)
+        && !(k.vacate && this.moving.has(k)));
       if (send.length === 0) continue;
       const doc = this.collect(send);
       if (doc) writes.push(this.port.save(row, doc));
@@ -262,7 +299,8 @@ export class StateKeeper {
           this.onUnreadable(k.formerly);
         } else {
           raw = from[k.key];
-          moved = raw !== undefined;
+          // `null` is what a vacated key leaves behind: gone, not to be taken.
+          moved = raw !== undefined && raw !== null;
         }
       }
       k.load(raw);
@@ -326,7 +364,8 @@ export class StateKeeper {
   private rowOf(scope: Scope): string {
     return scope === 'realm' ? REALM_ROW
       : scope === 'account' ? ACCOUNT_ROW
-        : (this.body ?? '');
+        : scope === 'player' ? PLAYER_ROW
+          : (this.body ?? '');
   }
 }
 
@@ -341,10 +380,18 @@ export function httpStatePort(api: {
   loadAccount(): Promise<Record<string, unknown> | null>;
   saveAccount(data: object): Promise<boolean>;
   saveAccountBeacon(data: object): void;
-}): StatePort {
+}, player: StatePort): StatePort {
+  /*
+   * The player row is the Member's own save, which only takes a whole write
+   * (position and all) — so how to read and write it is the caller's, which
+   * knows the rest of that save. Every other row is a document merged by key.
+   */
   return {
-    load: (row) => (row === ACCOUNT_ROW ? api.loadAccount() : api.loadMachines(row)),
-    save: (row, doc) => (row === ACCOUNT_ROW ? api.saveAccount(doc) : api.saveMachines(doc, row)),
-    beacon: (row, doc) => (row === ACCOUNT_ROW ? api.saveAccountBeacon(doc) : api.saveMachinesBeacon(doc, row)),
+    load: (row) => (row === PLAYER_ROW ? player.load(row)
+      : row === ACCOUNT_ROW ? api.loadAccount() : api.loadMachines(row)),
+    save: (row, doc) => (row === PLAYER_ROW ? player.save(row, doc)
+      : row === ACCOUNT_ROW ? api.saveAccount(doc) : api.saveMachines(doc, row)),
+    beacon: (row, doc) => (row === PLAYER_ROW ? player.beacon(row, doc)
+      : row === ACCOUNT_ROW ? api.saveAccountBeacon(doc) : api.saveMachinesBeacon(doc, row)),
   };
 }

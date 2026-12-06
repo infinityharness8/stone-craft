@@ -4319,6 +4319,49 @@ for (const { drake } of drakes) {
 
 /** By id, for the whistle and for loading a save. */
 const drakeById = new Map(drakes.map((d) => [d.drake.variant.id, d]));
+
+/**
+ * A tamed drake as his Member's save keeps him: where he was left, and on
+ * which Body.
+ *
+ * He stays where he was left. Arriving somewhere else does not bring him (a
+ * drake arriving on a dead moon because he was keyed to nobody is how this
+ * started); coming back finds him waiting. While you are elsewhere, what is
+ * saved is where he was left, not the empty sky you are under.
+ */
+type KeptDrakeSave = { here?: boolean; x?: number; y?: number; z?: number; body?: string };
+const keptDrakes = ([['drake', 'voidglow'], ['drake2', 'stormglass']] as const).map(([key, id]) => {
+  const drake = drakeById.get(id)!.drake;
+  let left: KeptDrakeSave = {};
+  let shifts = 0;
+  const here = () => keeper.here ?? HOME_BODY;
+  const save = (): KeptDrakeSave => {
+    const live = drake.exportState();
+    if (live.here) return { ...live, body: here() };
+    // Not here: waiting where he was left, if that is somewhere else.
+    if (left.here && left.body !== here()) return left;
+    return {};
+  };
+  const land = () => {
+    drake.clear();
+    if (left.here && left.body === here()) drake.importState(left);
+  };
+  return {
+    key,
+    version: () => drake.version + shifts,
+    save,
+    load: (raw: unknown) => {
+      const r = (raw ?? {}) as KeptDrakeSave;
+      // Saved before he had a Body of his own, he was in Cairn's row.
+      left = r.here ? { ...r, body: r.body ?? HOME_BODY } : {};
+      land();
+    },
+    /** Before arriving somewhere: remember where he is being left. */
+    leave: () => { left = save(); },
+    /** After: draw him only if this is where he was left. */
+    land: () => { land(); shifts++; },
+  };
+});
 const drakeBreath = new DrakeBreath();
 scene.add(drakeBreath.group);
 
@@ -6616,7 +6659,9 @@ function arriveAt(bodyId: string): void {
    * registered — this used to be a second hand-written list, and when it drifted
    * from boot's, dying wiped Cairn's domains, ark and drakes (#10).
    */
+  for (const d of keptDrakes) d.leave();
   void keeper.arrive(bodyId);
+  for (const d of keptDrakes) d.land();
 
   hud.notify(`${orb.name} — ${orb.blurb}`);
 }
@@ -8408,8 +8453,34 @@ const api = new Api();
  * What the Realm remembers, loaded and saved in one place. Every store is
  * registered once, just before `boot()`; see `net/state-keeper.ts`.
  */
-const keeper = new StateKeeper(httpStatePort(api), (row) => {
-  hud.notify(`Could not read ${row === '*' ? 'the Realm' : row} \u2014 it will not be saved this session`);
+const keeper = new StateKeeper(httpStatePort(api, {
+  /*
+   * The Member's own row is their player save's `settings`. That save only
+   * takes a whole write, so the keys ride along with everything `collectSave`
+   * sends; the server merges `settings` by key, so they do not disturb the
+   * ones the ordinary player save writes.
+   */
+  load: async () => {
+    const save = await api.loadPlayer(PLAYER_NAME);
+    if (!save) return null;
+    return (save.settings as Record<string, unknown> | undefined) ?? {};
+  },
+  save: (_row, doc) => {
+    const whole = collectSave();
+    return api.savePlayer(PLAYER_NAME, {
+      ...whole,
+      settings: { ...(whole.settings ?? {}), ...doc },
+    });
+  },
+  beacon: (_row, doc) => {
+    const whole = collectSave();
+    api.savePlayerBeacon(PLAYER_NAME, {
+      ...whole,
+      settings: { ...(whole.settings ?? {}), ...doc },
+    });
+  },
+}), (row) => {
+  hud.notify(`Could not read ${row === '*' ? 'the Realm' : row === 'player' ? 'your save' : row} \u2014 it will not be saved this session`);
 });
 const loadout = new Loadout({
   onToolChanged: () => refreshToolModels(),
@@ -14753,8 +14824,6 @@ function applySettings(settings: StoredSettings | undefined): void {
 {
   const fresh = (store: { clear(): void }, load: (raw: unknown) => void) =>
     (raw: unknown) => { store.clear(); load(raw); };
-  const voidglow = drakeById.get('voidglow')!.drake;
-  const stormglass = drakeById.get('stormglass')!.drake;
 
   // The machines were saved as the row itself before there were keys.
   keeper.register({
@@ -14796,19 +14865,16 @@ function applySettings(settings: StoredSettings | undefined): void {
     load: fresh(skylife, (raw) => skylife.importState(raw as never)),
   });
   // His key is `drake`, deliberately: renaming it would strand him. Hers is
-  // `drake2`. Both belong to their Member, not the Body; that move is next.
-  keeper.register({
-    key: 'drake', scope: 'body',
-    version: () => voidglow.version,
-    save: () => voidglow.exportState(),
-    load: fresh(voidglow, (raw) => voidglow.importState(raw as never)),
-  });
-  keeper.register({
-    key: 'drake2', scope: 'body',
-    version: () => stormglass.version,
-    save: () => stormglass.exportState(),
-    load: fresh(stormglass, (raw) => stormglass.importState(raw as never)),
-  });
+  // `drake2`. Both belong to their Member: kept in their own save, taken from
+  // Cairn's row by the first Member to load without them, and emptied there.
+  for (const d of keptDrakes) {
+    keeper.register({
+      key: d.key, scope: 'player', formerly: HOME_BODY, vacate: true,
+      version: d.version,
+      save: d.save,
+      load: d.load,
+    });
+  }
   keeper.register({
     key: 'dropped', scope: 'body',
     version: () => dropped.version,
