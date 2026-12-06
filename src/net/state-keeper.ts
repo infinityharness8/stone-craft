@@ -20,9 +20,13 @@
  * - `body`: **Body state**, kept in the row of the Body you stand on. Arriving
  *   somewhere empties it and loads that Body's.
  * - `realm`: **Realm state**, kept in the Realm's own row. Loaded once.
- * - `account`: **Account state**. Loaded once and never emptied by arriving.
- *   For now it is still written to the row of the Body you stand on, which is
- *   where it has always lived; giving it a row of its own is the next step.
+ * - `account`: **Account state**, kept in the Account's own row, which every
+ *   Branch shares. Loaded once. A store `drawnOn` a Body (Eden's people, the
+ *   ark, the Domains: all on Cairn's ground) is put away when you leave that
+ *   Body, neither emptied in its row nor written, and loaded fresh when you
+ *   come back. The rest (the year, the chapters) are present wherever you are.
+ *   A key the Account's row does not have yet is taken from the row it used to
+ *   live in (`formerly`) and written to the Account's from then on.
  *
  * ## The rules this enforces
  *
@@ -47,6 +51,9 @@ export type Scope = 'body' | 'realm' | 'account';
 /** The row the Realm keeps for itself, as opposed to one per Body. */
 export const REALM_ROW = '*';
 
+/** The Account's row, shared by every Branch. */
+export const ACCOUNT_ROW = 'account';
+
 /** One store, as the State keeper sees it. */
 export interface Kept {
   /**
@@ -67,6 +74,16 @@ export interface Kept {
   save(): unknown;
   /** Replace everything it holds with this. `undefined` means empty. */
   load(raw: unknown): void;
+  /**
+   * Account stores only: the Body whose ground it is drawn on. Anywhere else it
+   * is put away (emptied in hand, never written) until you come back.
+   */
+  drawnOn?: string;
+  /**
+   * The row this key used to be kept in. Read from there, once, if its own row
+   * does not have it yet; written to its own row from then on.
+   */
+  formerly?: string;
 }
 
 /** The server, as far as remembering goes. */
@@ -84,6 +101,10 @@ export class StateKeeper {
   private readonly savedAt = new Map<Kept, number | string>();
   /** Rows whose last read failed. Never written until one succeeds. */
   private readonly unreadable = new Set<string>();
+  /** Account stores put away because you are not on the Body they are drawn on. */
+  private readonly away = new Set<Kept>();
+  /** Stores taken from a former row and not yet written to their own. */
+  private readonly moving = new Set<Kept>();
   private body: string | null = null;
   private arriving = 0;
   private settlingNow = false;
@@ -96,7 +117,7 @@ export class StateKeeper {
 
   register(store: Kept): void {
     const clash = this.kept.find((k) =>
-      k.key !== null && k.key === store.key && this.sameRow(k.scope, store.scope));
+      k.key !== null && k.key === store.key && k.scope === store.scope);
     if (clash) throw new Error(`state keeper: "${store.key}" is registered twice`);
     this.kept.push(store);
   }
@@ -121,6 +142,7 @@ export class StateKeeper {
     this.body = body;
     const rows = new Map<string, Kept[]>();
     for (const k of this.kept) {
+      if (this.putAway(k)) continue;
       const row = this.rowOf(k.scope);
       rows.set(row, [...(rows.get(row) ?? []), k]);
     }
@@ -128,7 +150,7 @@ export class StateKeeper {
     for (const [row, stores] of rows) {
       const doc = await this.read(row);
       if (doc === null) ok = false;
-      for (const k of stores) this.loadOne(k, doc);
+      await this.loadAll(stores, doc);
     }
     return ok;
   }
@@ -145,12 +167,22 @@ export class StateKeeper {
     const turn = ++this.arriving;
     const stores = this.kept.filter((k) => k.scope === 'body');
     for (const k of stores) k.load(undefined);
+    // Account stores drawn here come back from their row; drawn elsewhere, away.
+    const returning = this.kept.filter((k) => k.drawnOn === body && this.away.has(k));
+    for (const k of this.kept) this.putAway(k);
     this.settlingNow = true;
     try {
-      const doc = await this.read(body);
+      const [doc, account] = await Promise.all([
+        this.read(body),
+        returning.length ? this.read(ACCOUNT_ROW) : Promise.resolve({}),
+      ]);
       if (turn !== this.arriving) return false;
-      for (const k of stores) this.loadOne(k, doc);
-      return doc !== null;
+      await this.loadAll(stores, doc);
+      if (returning.length) {
+        for (const k of returning) this.away.delete(k);
+        await this.loadAll(returning, account);
+      }
+      return doc !== null && account !== null;
     } finally {
       if (turn === this.arriving) this.settlingNow = false;
     }
@@ -209,13 +241,53 @@ export class StateKeeper {
     return doc;
   }
 
-  private loadOne(k: Kept, doc: Record<string, unknown> | null): void {
-    k.load(doc === null ? undefined : k.key === null ? doc : doc[k.key]);
-    this.savedAt.set(k, this.mark(k));
+  /** Load these from their row's document, taking missing keys from where they used to live. */
+  private async loadAll(stores: Kept[], doc: Record<string, unknown> | null): Promise<void> {
+    const former = new Map<string, Record<string, unknown> | null>();
+    for (const k of stores) {
+      let raw = doc === null ? undefined : k.key === null ? doc : doc[k.key];
+      let moved = false;
+      if (doc !== null && raw === undefined && k.key !== null && k.formerly) {
+        if (!former.has(k.formerly)) former.set(k.formerly, await this.port.load(k.formerly));
+        const from = former.get(k.formerly) ?? null;
+        if (from === null) {
+          /*
+           * The row it would be taken from could not be read. Starting empty
+           * and then saving would write a key into its own row that makes the
+           * old one look already moved — orphaning what was there. So its row
+           * is treated as unreadable: not written this session.
+           */
+          const own = this.rowOf(k.scope);
+          this.unreadable.add(own);
+          this.onUnreadable(k.formerly);
+        } else {
+          raw = from[k.key];
+          moved = raw !== undefined;
+        }
+      }
+      k.load(raw);
+      this.savedAt.set(k, this.mark(k));
+      // Taken from its old row: not yet in its own, so it is due a write.
+      if (moved) this.moving.add(k);
+      else this.moving.delete(k);
+    }
+  }
+
+  /** Put an Account store away if it is not drawn on this Body. True if it is away. */
+  private putAway(k: Kept): boolean {
+    if (k.drawnOn === undefined || k.drawnOn === this.body) return this.away.has(k);
+    if (!this.away.has(k)) {
+      this.away.add(k);
+      this.moving.delete(k);
+      k.load(undefined);
+      this.savedAt.set(k, this.mark(k));
+    }
+    return true;
   }
 
   private changed(k: Kept): boolean {
-    return this.mark(k) !== this.savedAt.get(k);
+    if (this.away.has(k)) return false;
+    return this.moving.has(k) || this.mark(k) !== this.savedAt.get(k);
   }
 
   /** What "unchanged" is measured against: the version, or else the content. */
@@ -233,6 +305,7 @@ export class StateKeeper {
       // a change for the next one.
       const value = k.save();
       this.savedAt.set(k, this.mark(k, value));
+      this.moving.delete(k);
       if (k.key === null) Object.assign(doc, value as object);
       else doc[k.key] = value;
     }
@@ -243,6 +316,7 @@ export class StateKeeper {
     const rows = new Map<string, Kept[]>();
     if (this.body === null) return rows;
     for (const k of this.kept) {
+      if (this.away.has(k)) continue;
       const row = this.rowOf(k.scope);
       rows.set(row, [...(rows.get(row) ?? []), k]);
     }
@@ -250,24 +324,27 @@ export class StateKeeper {
   }
 
   private rowOf(scope: Scope): string {
-    // Account state still lives in the row of the Body you stand on; see above.
-    return scope === 'realm' ? REALM_ROW : (this.body ?? '');
-  }
-
-  private sameRow(a: Scope, b: Scope): boolean {
-    return (a === 'realm') === (b === 'realm');
+    return scope === 'realm' ? REALM_ROW
+      : scope === 'account' ? ACCOUNT_ROW
+        : (this.body ?? '');
   }
 }
 
-/** The HTTP adapter: the Realm's world-state route, through `Api`. */
+/**
+ * The HTTP adapter: the world-state route for Bodies and the Realm, and the
+ * Account's own route, which the server keeps once for every Branch.
+ */
 export function httpStatePort(api: {
   loadMachines(body: string): Promise<Record<string, unknown> | null>;
   saveMachines(data: object, body: string): Promise<boolean>;
   saveMachinesBeacon(data: object, body: string): void;
+  loadAccount(): Promise<Record<string, unknown> | null>;
+  saveAccount(data: object): Promise<boolean>;
+  saveAccountBeacon(data: object): void;
 }): StatePort {
   return {
-    load: (row) => api.loadMachines(row),
-    save: (row, doc) => api.saveMachines(doc, row),
-    beacon: (row, doc) => api.saveMachinesBeacon(doc, row),
+    load: (row) => (row === ACCOUNT_ROW ? api.loadAccount() : api.loadMachines(row)),
+    save: (row, doc) => (row === ACCOUNT_ROW ? api.saveAccount(doc) : api.saveMachines(doc, row)),
+    beacon: (row, doc) => (row === ACCOUNT_ROW ? api.saveAccountBeacon(doc) : api.saveMachinesBeacon(doc, row)),
   };
 }

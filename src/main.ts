@@ -7611,6 +7611,10 @@ const roster = new Roster({
    * since built on top of would be far worse than leaving it.
    */
   onRaze: (id) => {
+    if (flight.body !== HOME_BODY) {
+      hud.notify('Domains are sited on Cairn');
+      return;
+    }
     const named = domainById.get(id)?.name ?? id;
     hud.notify(holdings.raze(id)
       ? `${named} — no longer designated. What it built stays where it is.`
@@ -7639,6 +7643,12 @@ const roster = new Roster({
    * *remark*, not a refusal. It is your map.
    */
   onFound: (id) => {
+    // The Account is drawn on Cairn's ground; a Domain sited anywhere else
+    // would be put away the moment it was made, and never saved.
+    if (flight.body !== HOME_BODY) {
+      hud.notify('Domains are sited on Cairn');
+      return;
+    }
     const p = player.position;
     const domain = holdings.found(id, p.x, Math.floor(p.y), p.z, player.yaw);
     if (!domain) {
@@ -14731,11 +14741,14 @@ function applySettings(settings: StoredSettings | undefined): void {
  * when given nothing. Most stores' own loads skip empty input rather than
  * emptying, so those are cleared first here.
  *
- * Scopes are as they have always been: Body state in the row of the Body you
- * stand on, the gates in the Realm's row, and the account's year, chapters,
- * scenes, the ark afloat and the fall loaded once and carried wherever you go.
- * Moving the Account to a row of its own, and tamed drakes to their Member, are
- * the next steps (GLOSSARY.md has the terms).
+ * Body state goes in the row of the Body you stand on, the gates in the
+ * Realm's row, and the Account in a row of its own that every Time Stone Branch
+ * shares. The Account's places and people (Eden's two, the ark, the Domains)
+ * are drawn on Cairn's ground only; anywhere else they are put away, not
+ * emptied, and come back fresh when you do. Its keys used to live in Cairn's
+ * row, and are read from there once if the Account's row does not have them
+ * yet. Tamed drakes moving to their Member is the next step (GLOSSARY.md has
+ * the terms).
  */
 {
   const fresh = (store: { clear(): void }, load: (raw: unknown) => void) =>
@@ -14808,9 +14821,12 @@ function applySettings(settings: StoredSettings | undefined): void {
     save: () => boats.toJSON(),
     load: fresh(boats, (raw) => boats.load(raw)),
   });
-  // Only Eden's two people; the garden is blocks and comes back with its chunks.
+  // The Account, drawn on Cairn: Eden's two people (the garden is blocks and
+  // comes back with its chunks), the ark's progress (she is blocks), and where
+  // each Domain was sited (its features are ordinary recorded edits).
+  const ACCOUNT_ON_CAIRN = { scope: 'account', drawnOn: HOME_BODY, formerly: HOME_BODY } as const;
   keeper.register({
-    key: 'eden', scope: 'body',
+    key: 'eden', ...ACCOUNT_ON_CAIRN,
     version: () => edenFolk.version,
     save: () => edenFolk.toJSON(),
     load: fresh(edenFolk, (raw) => edenFolk.load(raw)),
@@ -14821,9 +14837,8 @@ function applySettings(settings: StoredSettings | undefined): void {
     save: () => figures.toJSON(),
     load: fresh(figures, (raw) => figures.load(raw)),
   });
-  // How far along the ark was; she herself is blocks.
   keeper.register({
-    key: 'ark', scope: 'body',
+    key: 'ark', ...ACCOUNT_ON_CAIRN,
     version: () => shipwright.version,
     save: () => shipwright.toJSON(),
     load: fresh(shipwright, (raw) => shipwright.load(raw)),
@@ -14836,7 +14851,7 @@ function applySettings(settings: StoredSettings | undefined): void {
     load: fresh(settlement, (raw) => settlement.load(raw, (id) => buildingById.get(id))),
   });
   keeper.register({
-    key: 'domains', scope: 'body',
+    key: 'domains', ...ACCOUNT_ON_CAIRN,
     version: () => holdings.version,
     save: () => holdings.toJSON(),
     load: fresh(holdings, (raw) => holdings.load(raw)),
@@ -14863,22 +14878,25 @@ function applySettings(settings: StoredSettings | undefined): void {
     load: (raw) => lattices.load(raw),
   });
 
-  // The Account: loaded once, carried wherever you go.
+  // The rest of the Account: present wherever you are. The ark afloat is
+  // here rather than drawn on Cairn only because it has no way to be put away
+  // yet; it has always been carried.
+  const ACCOUNT = { scope: 'account', formerly: HOME_BODY } as const;
   keeper.register({
-    key: 'calendar', scope: 'account',
+    key: 'calendar', ...ACCOUNT,
     version: () => calendar.version,
     save: () => calendar.toJSON(),
     load: (raw) => calendar.load(raw),
   });
   // What has come to pass, and which of it anybody saw.
   keeper.register({
-    key: 'spine', scope: 'account',
+    key: 'spine', ...ACCOUNT,
     version: () => spine.version,
     save: () => spine.toJSON(),
     load: (raw) => spine.load(raw),
   });
   keeper.register({
-    key: 'scenes', scope: 'account',
+    key: 'scenes', ...ACCOUNT,
     version: () => scenes.version,
     save: () => scenes.toJSON(),
     load: (raw) => {
@@ -14887,14 +14905,14 @@ function applySettings(settings: StoredSettings | undefined): void {
     },
   });
   keeper.register({
-    key: 'voyage', scope: 'account',
+    key: 'voyage', ...ACCOUNT,
     version: () => voyage.version,
     save: () => voyage.toJSON(),
     load: (raw) => voyage.load(raw),
   });
   // The fall, as deeds done. The spine reads these; losing them un-falls the world.
   keeper.register({
-    key: 'fall', scope: 'account',
+    key: 'fall', ...ACCOUNT,
     version: () => edenScene.version,
     save: () => edenScene.toJSON(),
     load: (raw) => edenScene.load(raw),

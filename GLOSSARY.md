@@ -29,11 +29,11 @@ _Avoid_: Game year, the date, AM year (in prose)
 ## The account
 
 **Account**:
-The playable Genesis, from Adam to Abraham and his sons: chapters that come to pass, dated by the **Account year**. Separate from Cairn and the other **Bodies**.
+The playable Genesis, from Adam to Abraham and his sons: chapters that come to pass, dated by the **Account year**. It is played on Cairn's ground but belongs to no **Body**, and every **Branch** shares the one **Account**.
 _Avoid_: Story, campaign, the main game, spine (that is its chapter list)
 
 **Domain**:
-A place of the **Account**, such as Eden or the ark yard, sited by pointing at an area of ground rather than built.
+A place of the **Account**, such as Eden or the ark yard, sited by pointing at an area of Cairn's ground rather than built.
 _Avoid_: Zone, region, holding
 
 **Figure**:
