@@ -394,6 +394,7 @@ export class Hud {
           <li><b>X</b> ignite / extinguish the sabre</li>
           <li><b>Left click</b> strike &middot; hold to repeat &middot; <b>Right click</b> place</li>
           <li><b>1-9</b> or <b>scroll</b> select — the hotbar carries <em>everything</em></li>
+          <li><b>+</b> / <b>-</b> turn the hotbar page</li>
           <li><b>Right click</b> a non-block to put it on the floor</li>
           <li>Aim at something on the floor: MINE becomes <b>PICK UP</b> (<b>U</b>)</li>
           <li><b>E</b> inventory &amp; crafting &middot; <b>Q</b> swap tool</li>

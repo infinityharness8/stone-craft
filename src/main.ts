@@ -10524,6 +10524,15 @@ window.addEventListener('keydown', (e) => {
   // here while it is open came from somewhere else and still must not act.
   if (hud.isTyping) return;
   if (e.code === 'KeyH') hud.toggleHelp();
+  // + and - turn the hotbar's pages, like its arrow buttons. Ctrl held means
+  // the browser's zoom, which stays the browser's.
+  if (!e.ctrlKey && !e.metaKey) {
+    const turn = { Equal: 1, NumpadAdd: 1, Minus: -1, NumpadSubtract: -1 }[e.code];
+    if (turn) {
+      loadout.cyclePage(turn, HOTBAR_SLOTS);
+      refreshHotbar(true);
+    }
+  }
   if (e.code === 'KeyL') materials.lampOn = !materials.lampOn;
   if (e.code === 'KeyM') cycleMap();
   if (e.code === 'KeyQ') loadout.cycleTool();

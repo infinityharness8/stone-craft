@@ -109,11 +109,27 @@ html, body {
 .help {
   top: 18px;
   right: 18px;
-  max-width: 320px;
+  /*
+   * The list outgrew a laptop screen in one column, and it can't be scrolled:
+   * a locked pointer sends the wheel to the hotbar, and Esc opens the title
+   * screen over it. So it spreads into as many 260px columns as fit, which
+   * makes it wide and short. H hides it. The scroll is a last resort for a
+   * window too small even for that.
+   */
+  width: min(860px, calc(100vw - 36px));
+  columns: 260px;
+  column-gap: 22px;
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--edge) transparent;
   transition: opacity 0.25s ease, transform 0.25s ease;
 }
 
 .help.hidden {
+  pointer-events: none;
   opacity: 0;
   transform: translateX(12px);
 }
@@ -711,7 +727,8 @@ html, body {
 
 /* Grouped controls panel */
 
-.help .group { margin-top: 9px; }
+.help .group { margin-top: 9px; break-inside: avoid; }
+.help h3 { column-span: all; }
 .help .group:first-of-type { margin-top: 4px; }
 
 .help h4 {
