@@ -2810,6 +2810,61 @@ body.farglass-up .touch { z-index: 45; }
 
 .flightview .fv-phase { font-size: 12px; opacity: 0.85; }
 
+/* What to press, under the destination. */
+.flightview .fv-hint {
+  margin-top: 10px;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  opacity: 0.8;
+}
+
+/*
+ * The nose, in orbit. The ordinary crosshair is hidden while flying; without
+ * one, "point at a world" had nothing to point with. It lights with the
+ * readout when a world is in its sights.
+ */
+.flightview .fv-reticle {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  border: 1.5px solid rgba(160, 220, 255, 0.55);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+.flightview .fv-reticle::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 3px;
+  height: 3px;
+  margin: -1.5px 0 0 -1.5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.flightview.fv-space .fv-reticle { display: block; }
+.flightview.fv-ready .fv-reticle {
+  border-color: #b9ffcf;
+  box-shadow: 0 0 12px rgba(120, 255, 180, 0.6);
+}
+
+/* The number to press beside each course. */
+.warpmenu .wm-key {
+  display: inline-block;
+  min-width: 1.6em;
+  margin-right: 8px;
+  padding: 1px 4px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-size: 10px;
+  opacity: 0.7;
+  text-align: center;
+}
+
 /*
  * The destination, deliberately the largest thing on screen after the world.
  *

@@ -442,6 +442,14 @@ export class Hud {
         </ul>
       </div>
       <div class="group">
+        <h4>Freighter</h4>
+        <ul>
+          <li>Place her on open ground &middot; <b>walk into her</b> to lift off</li>
+          <li>In orbit, <b>U</b> opens the course list &middot; <b>1-9</b> picks, <b>Esc</b> cancels</li>
+          <li>Or turn until the ring lights on a world, then <b>U</b></li>
+        </ul>
+      </div>
+      <div class="group">
         <h4>Machines</h4>
         <ul>
           <li><b>Right click</b> a rotor hub to raise drive speed</li>
