@@ -55,5 +55,5 @@ What is remembered about the **Account**: its year, which chapters have come to 
 _Avoid_: Story state, Genesis save
 
 **Tamed drake**:
-A drake that answers to one Member. It belongs to that Member, not to any **Body**, and follows them wherever they go.
+A drake that answers to one Member. It belongs to that Member, not to any **Body**, and waits on the **Body** where they left him until called.
 _Avoid_: Pet, the drake (when a wild one is meant)

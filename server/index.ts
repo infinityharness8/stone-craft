@@ -248,7 +248,10 @@ app.put('/api/worlds/:id/players/:name', wrap(async (req, res) => {
          SET x = EXCLUDED.x, y = EXCLUDED.y, z = EXCLUDED.z,
              yaw = EXCLUDED.yaw, pitch = EXCLUDED.pitch,
              flying = EXCLUDED.flying, time_of_day = EXCLUDED.time_of_day,
-             settings = EXCLUDED.settings,
+             -- Merged by key, as Psalm Radio does: a tamed drake rides in
+             -- settings, written by its own save, and the ordinary save must
+             -- not wipe him.
+             settings = players.settings || EXCLUDED.settings,
              updated_at = now()
        RETURNING id`,
       [

@@ -14,7 +14,7 @@
  * row, Account state in a row every Branch shares.
  */
 import {
-  ACCOUNT_ROW, REALM_ROW, StateKeeper, type Kept, type Scope, type StatePort,
+  ACCOUNT_ROW, PLAYER_ROW, REALM_ROW, StateKeeper, type Kept, type Scope, type StatePort,
 } from '../src/net/state-keeper';
 
 let failures = 0;
@@ -43,6 +43,8 @@ class MemoryPort implements StatePort {
   writes: Array<{ row: string; doc: Row; beacon: boolean }> = [];
   reads: string[] = [];
   failing = new Set<string>();
+  /** Rows whose writes the server turns down. */
+  refusing = new Set<string>();
   holding = new Set<string>();
   private held = new Map<string, Array<() => void>>();
 
@@ -60,6 +62,7 @@ class MemoryPort implements StatePort {
     return structuredClone(this.table(row).get(row) ?? {});
   }
   async save(row: string, doc: Row): Promise<boolean> {
+    if (this.refusing.has(row)) return false;
     this.write(row, doc, false);
     return true;
   }
@@ -95,6 +98,12 @@ class Store implements Kept {
     this.items = [...((raw as { items?: string[] } | undefined)?.items ?? [])];
     this.v++; // as the real stores do: loading counts as a change to them
   }
+}
+
+/** A tamed drake: the Member's own, taken from Cairn's row and emptied there. */
+class Tamed extends Store {
+  readonly vacate = true;
+  constructor(key: string) { super(key, 'player', undefined, 'cairn'); }
 }
 
 /** A store with no version, like the soldiers: compared by what it would save. */
@@ -404,6 +413,89 @@ console.log('\n--- writing one thing now ---');
   const ok = await keeper.flush(['drake']);
   check('flush writes it and says it landed', ok && writesTo(port, 'cairn').length === 1);
   check('  and only that key', Object.keys(port.writes[0].doc).join() === 'drake');
+}
+
+console.log('\n--- a tamed drake belongs to his Member ---');
+{
+  // The first Member to load without him adopts him from Cairn's row.
+  const port = new MemoryPort();
+  port.rows.set('cairn', { drake: { items: ['voidglow'] }, signs: { items: ['to the mill'] } });
+  const first = new StateKeeper(port);
+  const mine = new Tamed('drake');
+  first.register(mine);
+  first.register(new Store('signs', 'body'));
+  await first.boot('cairn');
+  check('a Member with no drake adopts Cairn\'s', mine.items.join() === 'voidglow');
+  await first.tick();
+  const order = port.writes.map((w) => w.row);
+  check('  he is written to the Member\'s own save', items(port.rows.get(PLAYER_ROW), 'drake') === 'voidglow');
+  check('  and only then emptied from Cairn\'s row',
+    order.indexOf(PLAYER_ROW) >= 0 && order.indexOf(PLAYER_ROW) < order.lastIndexOf('cairn')
+    && port.rows.get('cairn')?.drake === null, order.join(' then '));
+  check('  without touching the rest of Cairn\'s row', items(port.rows.get('cairn'), 'signs') === 'to the mill');
+
+  // The next Member, with a save of their own and nothing in it.
+  port.rows.delete(PLAYER_ROW);
+  const next = new StateKeeper(port);
+  const theirs = new Tamed('drake');
+  next.register(theirs);
+  await next.boot('cairn');
+  check('the next Member finds no drake to adopt', theirs.items.length === 0);
+  port.writes = [];
+  await next.tick();
+  check('  and empties nothing', !port.writes.some((w) => w.row === 'cairn'));
+}
+{
+  // The Member's save turns the write down: Cairn keeps him, and it is tried again.
+  const port = new MemoryPort();
+  port.rows.set('cairn', { drake: { items: ['voidglow'] } });
+  const keeper = new StateKeeper(port);
+  keeper.register(new Tamed('drake'));
+  await keeper.boot('cairn');
+  port.refusing.add(PLAYER_ROW);
+  await keeper.tick();
+  check('a move that did not land leaves Cairn\'s copy', items(port.rows.get('cairn'), 'drake') === 'voidglow');
+  port.refusing.delete(PLAYER_ROW);
+  await keeper.tick();
+  check('  and is made on the next tick', items(port.rows.get(PLAYER_ROW), 'drake') === 'voidglow'
+    && port.rows.get('cairn')?.drake === null);
+}
+{
+  // Closing the tab mid-move: the beacon can't see a write land, so it waits.
+  const port = new MemoryPort();
+  port.rows.set('cairn', { drake: { items: ['voidglow'] } });
+  const keeper = new StateKeeper(port);
+  keeper.register(new Tamed('drake'));
+  await keeper.boot('cairn');
+  keeper.beacon();
+  check('the way out never empties Cairn\'s copy', items(port.rows.get('cairn'), 'drake') === 'voidglow'
+    && !port.writes.some((w) => w.row === 'cairn'));
+}
+{
+  // A save that could not be read is never written, and Cairn is never emptied.
+  const port = new MemoryPort();
+  port.rows.set('cairn', { drake: { items: ['voidglow'] } });
+  port.failing.add(PLAYER_ROW);
+  const keeper = new StateKeeper(port);
+  const mine = new Tamed('drake');
+  keeper.register(mine);
+  await keeper.boot('cairn');
+  mine.add('saddle');
+  await keeper.tick();
+  check('an unreadable save is not written, nor Cairn emptied', port.writes.length === 0);
+}
+{
+  // Arriving somewhere else is the Body's business, not the Member's.
+  const port = new MemoryPort();
+  port.rows.set(PLAYER_ROW, { drake: { items: ['voidglow'] } });
+  const keeper = new StateKeeper(port);
+  const mine = new Tamed('drake');
+  keeper.register(mine);
+  await keeper.boot('cairn');
+  port.reads = [];
+  await keeper.arrive('ember-moon');
+  check('arriving on a moon leaves the Member\'s drake alone', mine.items.join() === 'voidglow'
+    && !port.reads.includes(PLAYER_ROW));
 }
 
 console.log('\n--- registering ---');
