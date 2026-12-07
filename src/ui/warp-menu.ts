@@ -30,6 +30,9 @@ export class WarpMenu {
   private open = false;
   /** Called with a body id when one is chosen. */
   onPick: ((id: string) => void) | null = null;
+  /** Told when it closes, picked or not, so the caller can take the mouse back. */
+  onClose: (() => void) | null = null;
+  private picks: string[] = [];
 
   constructor() {
     const root = document.createElement('div');
@@ -38,7 +41,7 @@ export class WarpMenu {
       <div class="wm-panel">
         <div class="wm-head">SET COURSE</div>
         <div class="wm-list"></div>
-        <button class="wm-close" type="button">CANCEL</button>
+        <button class="wm-close" type="button">CANCEL <span class="wm-key">Esc</span></button>
       </div>`;
     this.element = root;
     this.list = root.querySelector('.wm-list')!;
@@ -54,6 +57,26 @@ export class WarpMenu {
       if (e.target === root) this.close();
     });
     root.style.display = 'none';
+
+    /*
+     * The keyboard, as well as the mouse.
+     *
+     * Opened from a key, mid-flight, with the mouse captured by the view: the
+     * list is numbered so it can be answered from the keyboard without ever
+     * reaching for the pointer. Esc cancels.
+     */
+    window.addEventListener('keydown', (e) => {
+      if (!this.open) return;
+      if (e.code === 'Escape') { this.close(); return; }
+      const n = e.code.startsWith('Digit') ? Number(e.code.slice(5))
+        : e.code.startsWith('Numpad') ? Number(e.code.slice(6)) : NaN;
+      const id = Number.isInteger(n) && n >= 1 ? this.picks[n - 1] : undefined;
+      if (!id) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.close();
+      this.onPick?.(id);
+    }, { capture: true });
   }
 
   get isOpen(): boolean {
@@ -65,11 +88,13 @@ export class WarpMenu {
     this.open = false;
     this.element.style.display = 'none';
     document.body.classList.remove('warping');
+    this.onClose?.();
   }
 
   /** Build the list for where you are now, and show it. */
   show(from: string, day: number): void {
     this.list.innerHTML = '';
+    this.picks = [];
     for (const { orb, distance } of destinations(from, day)) {
       const row = document.createElement('button');
       row.type = 'button';
@@ -85,8 +110,10 @@ export class WarpMenu {
       const far = distance >= 1_000_000
         ? `${(distance / 1_000_000).toFixed(2)}M`
         : `${Math.round(distance / 1000)}k`;
+      this.picks.push(orb.id);
+      const key = this.picks.length <= 9 ? `<span class="wm-key">${this.picks.length}</span>` : '';
       row.innerHTML = `
-        <span class="wm-name">${orb.name}</span>
+        <span class="wm-name">${key}${orb.name}</span>
         <span class="wm-kind">${orb.kind === 'moon' ? 'moon' : 'world'}</span>
         <span class="wm-far">${far}</span>`;
       row.addEventListener('click', () => {

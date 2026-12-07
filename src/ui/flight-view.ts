@@ -25,6 +25,7 @@ export class FlightView {
   private readonly phaseEl: HTMLElement;
   private readonly bodyEl: HTMLElement;
   private readonly barEl: HTMLElement;
+  private readonly hintEl: HTMLElement;
   private shown = false;
 
   constructor() {
@@ -84,11 +85,14 @@ export class FlightView {
         <div class="fv-phase"></div>
         <div class="fv-body"></div>
         <div class="fv-bar"><i></i></div>
-      </div>`;
+        <div class="fv-hint"></div>
+      </div>
+      <div class="fv-reticle" aria-hidden="true"></div>`;
     this.element = root;
     this.phaseEl = root.querySelector('.fv-phase')!;
     this.bodyEl = root.querySelector('.fv-body')!;
     this.barEl = root.querySelector('.fv-bar i')!;
+    this.hintEl = root.querySelector('.fv-hint')!;
     root.style.display = 'none';
   }
 
@@ -141,5 +145,18 @@ export class FlightView {
     const railed = phase !== 'space' && phase !== 'aground';
     this.barEl.parentElement!.style.visibility = railed ? 'visible' : 'hidden';
     this.barEl.style.width = `${Math.round(Math.min(1, Math.max(0, through)) * 100)}%`;
+
+    /*
+     * How to leave, said on screen.
+     *
+     * In orbit the only control that matters is U, and nothing used to say so:
+     * a pilot could look around, catch a world's name by chance, and have no
+     * idea what to press. The reticle is the nose: turn until it lights on a
+     * world, or open the list and pick one.
+     */
+    this.hintEl.textContent = phase !== 'space' ? ''
+      : target ? `U — set course · ${target} ahead`
+        : 'U — set course · or turn until the ring lights on a world';
+    this.element.classList.toggle('fv-space', phase === 'space');
   }
 }

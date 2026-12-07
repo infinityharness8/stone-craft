@@ -6490,8 +6490,23 @@ warpMenu.onPick = (id) => {
 /** Open the course list, if there is anywhere to go from here. */
 function openWarpMenu(): void {
   if (!flight.piloted) return;
+  if (warpMenu.isOpen) {
+    warpMenu.close();
+    return;
+  }
   warpMenu.show(flight.body, dayNumber + timeOfDay);
+  /*
+   * Let go of the mouse, or the list can't be clicked: a captured pointer
+   * sends every click to the view behind it. That is how a desktop pilot
+   * could open the course list and not choose anything on it.
+   */
+  input.releaseAll();
+  document.exitPointerLock();
 }
+// Closed, picked or cancelled: back to flying, with the view taking the mouse.
+warpMenu.onClose = () => {
+  if (flight.flying && !input.isTouch) input.enter(canvas);
+};
 /** Which way she is pointed in space, and how fast. Only read while piloted. */
 const shipHeading = new THREE.Vector3(0, 0, -1);
 /** What the nose is on, for the warp prompt. */
@@ -11902,7 +11917,8 @@ function frame(): void {
     hud.isCraftOpen || hud.isTyping || courtPanel.isOpen || muster.isOpen
     || speakPanel.isOpen,
   );
-  hud.setLocked(input.active);
+  // The course list frees the mouse on purpose; that is not a pause.
+  hud.setLocked(input.active || warpMenu.isOpen);
 
   // Time advances at 1x, or ~60x while T is held.
   const timeScale = input.isDown('KeyT') ? 60 : 1;
