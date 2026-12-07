@@ -172,6 +172,7 @@ export class Input {
       }
       if (e.code === 'KeyF') this.events.onToggleFly();
       if (e.code === 'KeyE') this.events.onToggleCraft();
+      if (e.code === 'F3') { e.preventDefault(); this.events.onToggleStats(); }
       if (e.code === 'Space') e.preventDefault();
     });
 
